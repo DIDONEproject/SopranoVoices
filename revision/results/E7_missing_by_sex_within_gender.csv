@@ -1,0 +1,6 @@
+"feature","design","n","n_female","n_male","n_obs_female","n_obs_male","n_singers","n_male_singers","n_cells","pct_female","pct_male","tested","lpm_pts","lpm_se_pts","lpm_p","logit_est","logit_se","logit_p","n_glm_warn"
+"DynMean = DynMean_weighted","fem",777,658,119,7,9,170,26,NA,98.936170212766,92.436974789916,TRUE,-6.49919542284997,4.41464330989329,0.142829291236172,-2.02934370465089,0.728883047173534,0.00597824903338271,0
+"DynMean = DynMean_weighted","fem_norome",674,643,31,7,1,147,5,NA,98.9113530326594,96.7741935483871,FALSE,NA,NA,NA,NA,NA,NA,NA
+"DynMean = DynMean_weighted","fem_textchar",681,569,112,4,9,166,26,45,99.2970123022847,91.9642857142857,FALSE,NA,NA,NA,NA,NA,NA,NA
+"DynMean = DynMean_weighted","masc",838,78,760,1,20,181,145,NA,98.7179487179487,97.3684210526316,FALSE,NA,NA,NA,NA,NA,NA,NA
+"DynMean = DynMean_weighted","masc_norome",746,78,668,1,13,168,132,NA,98.7179487179487,98.0538922155689,FALSE,NA,NA,NA,NA,NA,NA,NA

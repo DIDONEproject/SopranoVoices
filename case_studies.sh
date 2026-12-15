@@ -1,7 +1,10 @@
 #!/bin/bash
 
 # Script to run the soprano voice case studies.
-# Renders case_studies.qmd once per case study.
+# Renders case_studies.qmd once per case study (1: character gender; 2:
+# character gender and singer's sex jointly; 3: character gender in the
+# aligned arias, the former Case study 2, kept for S3 Appendix). About
+# 1-1.5 h in all.
 
 set -euo pipefail
 

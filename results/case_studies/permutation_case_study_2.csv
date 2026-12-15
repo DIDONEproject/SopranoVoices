@@ -1,0 +1,15 @@
+"test","subset","statistic","observed","null_mean","null_sd","null_q95","p_value","B"
+"(d') 5 assignments","Sex in masculine roles","lambda.min, mean of 5 assignments",0.596933222295223,0.504010650404318,0.0433916859837975,0.584449963605913,0.031936127744511,500
+"(d') 5 assignments","Sex in masculine roles","path end (diagnostic), mean of 5 assignments",0.602940332150546,0.504413088945851,0.0517748161766044,0.586422503572455,0.031936127744511,500
+"(d') 5 assignments","Sex in masculine roles","lambda.min, seed 1 only (calibration vs. (d))",0.598091141306343,0.504654241957612,0.0487531915202244,0.598596822851385,0.0538922155688623,500
+"(d') 5 assignments","Sex in masculine roles","path end, seed 1 only (calibration vs. (d))",0.598225563698416,0.505106761489153,0.0559229892969064,0.594470949155337,0.0479041916167665,500
+"(d) within-fold, seed 1","Sex in masculine roles","lambda.min",0.598091141306343,0.499329188602389,0.0397987621592179,0.571759000276267,0.0139720558882236,500
+"(d) within-fold, seed 1","Sex in masculine roles","lambda.1se",0.5,0.5,0,0.5,1,500
+"(d) within-fold, seed 1","Sex in masculine roles","path end (diagnostic)",0.598225563698416,0.500828245015588,0.0477416452931909,0.57595755493094,0.0219560878243513,500
+"(d') 5 assignments","Sex in feminine roles","lambda.min, mean of 5 assignments",0.556717471173673,0.49942110188936,0.0444372407028308,0.587354174761695,0.139720558882236,500
+"(d') 5 assignments","Sex in feminine roles","path end (diagnostic), mean of 5 assignments",0.56965064282476,0.499335692108984,0.0536318806695063,0.588023462366938,0.107784431137725,500
+"(d') 5 assignments","Sex in feminine roles","lambda.min, seed 1 only (calibration vs. (d))",0.57220454988291,0.498044294334201,0.0511684126709287,0.58990317315523,0.0998003992015968,500
+"(d') 5 assignments","Sex in feminine roles","path end, seed 1 only (calibration vs. (d))",0.576248130221984,0.498748867661026,0.0593745566310383,0.596426713490332,0.107784431137725,500
+"(d) within-fold, seed 1","Sex in feminine roles","lambda.min",0.57220454988291,0.497401816304572,0.0459775280575007,0.595947696090686,0.0878243512974052,500
+"(d) within-fold, seed 1","Sex in feminine roles","lambda.1se",0.5,0.5,0,0.5,1,500
+"(d) within-fold, seed 1","Sex in feminine roles","path end (diagnostic)",0.576248130221984,0.498051403380185,0.0541607129951389,0.588552866113756,0.0738522954091816,500

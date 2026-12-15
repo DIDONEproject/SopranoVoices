@@ -1,0 +1,23 @@
+"quantity","value"
+"(a) Sex AUC in masculine roles, singer folds, lambda.min",0.596933222295223
+"(a) Sex AUC in feminine roles, singer folds, lambda.min",0.556717471173673
+"(d') permutation p, masculine roles",0.031936127744511
+"(d') permutation p, feminine roles",0.139720558882236
+"(b) Gender AUC in female singers, singer folds, lambda.min",0.602674741473334
+"(b) Gender AUC in male singers, singer folds, lambda.min",0.708498520172642
+"(a) folds at the null model, lambda.min (of 100)",0
+"(a) folds at the null model, lambda.1se (of 100)",100
+"(g) upper 95% AUC bound, masculine roles (perm. sd of (d))",0.674937362756565
+"(g) upper 95% AUC bound, feminine roles (perm. sd of (d))",0.646831770264554
+"(g) upper 95% AUC bound, masculine roles (perm. sd of (d'))",0.681979364051937
+"(g) upper 95% AUC bound, feminine roles (perm. sd of (d'))",0.643812862523559
+"(c) deviance change, Sex ~ Gender + features, lambda.min",0.00128247711610916
+"(c) deviance change, Gender ~ Sex + features, lambda.min",-0.0220656160031788
+"Marginal sex AUC, random folds, lambda.min",0.64924944735821
+"Marginal sex AUC, singer folds, lambda.min",0.623200332944942
+"E9 expected sex accuracy of a gender-only signal",0.587541143881375
+"E9 observed held-out sex accuracy",0.608247422680412
+"E9 CS1 gender accuracy, Masculine / Female cell (lambda.min)",0.533333333333333
+"E9 CS1 gender accuracy, Feminine / Male cell (lambda.min)",0.542857142857143
+"Contrasts: features with Holm p < 0.05, additive Gender",3
+"Contrasts: features with Holm p < 0.05, additive Sex",0

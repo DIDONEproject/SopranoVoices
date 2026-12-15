@@ -36,17 +36,107 @@ for (cs in 1:3) {
 
 ```{r, setup-params}
 #| echo: false
-# Report parameters
+# Report parameters: 1 = character gender, all arias; 2 = character gender
+# and singer's sex jointly, arias with a known singer; 3 = character gender,
+# aligned arias (the former Case study 2, kept for S3 Appendix).
 case_study <- params$case_study
+stopifnot(case_study %in% 1:3)
+cs1 <- case_study == 1
+cs2 <- case_study == 2
+cs3 <- case_study == 3
+# Random-split comparison and final ridge: shared by Case studies 1 and 3
+rs <- cs1 || cs3
 message("Running case study ", case_study)
+t_start <- Sys.time()
+timings <- c()
+```
 
-# Analysis constants, referenced throughout the report
-n_folds <- 10 # Folds for every cross-validation (glmnet and caret)
-n_tune <- 5 # Grid size for the random forest mtry tuning
-n_tree <- 5000 # Trees in the random forest
-B <- 100000 # Bootstrap replicates for model comparison
-level <- 0.95 # Confidence level for all intervals
+```{asis, echo = cs1}
+This report is **Case study 1: character gender**. All 1,899 arias, y = character gender (Masculine is the positive class). It holds the corpus figure and tables, the random 70/30 split model comparison (a continuity row with the first submission), the grouped cross-validation that is the validation headline of the revision, the final ridge on all arias with composer-clustered intervals, and the checks against the revision analyses in `revision/results/`.
+```
+
+```{asis, echo = cs2}
+This report is **Case study 2: character gender and singer's sex jointly**. The 1,615 arias with a known premiering singer. It holds the singer's sex within each character gender and the power-matched reverse controls, the singer-level permutation tests and power bounds, the pooled conditional models, the marginal singer's-sex classifier, the expected-accuracy arithmetic, the per-feature contrasts, and the checks against the revision analyses in `revision/results/`.
+```
+
+```{asis, echo = cs3}
+This report is **Case study 3: character gender in the aligned arias**. The 1,418 arias whose premiering singer's sex matches the character's gender (652 Feminine/Female, 757 Masculine/Male), y = character gender (Masculine is the positive class). It is the former Case study 2 of the first submission, kept for S3 Appendix: it runs only the random 70/30 split model comparison and the final ridge on all aligned arias, whose model-based intervals S3 reports, with the code of Case study 1, and checks the final ridge against `revision/results/E5_ci_long.csv`.
+```
+
+# Tuning choices
+
+```{r, tuning}
+# Random 70/30 split (Case study 1, continuity with the first submission)
+# Folds of every cross-validation, outer and inner
+n_folds <- 10
+# Grid size of the random forest mtry tuning
+n_tune <- 5
+# Trees in the random forest of the random split
+n_tree <- 5000
+# Bootstrap replicates of the random-split model comparison
+B <- 100000
+# Confidence level of all intervals
+level <- 0.95
 ci_probs <- c((1 - level) / 2, 1 - (1 - level) / 2)
+
+# Grouped cross-validation, with the seeds and settings of the revision
+# analyses (revision/E1_grouped_cv.R, revision/E2_disentangle.R).
+# Repeats of the outer fold assignment
+seeds_rep <- 1:5
+# CS1: inner folds of outer fold f seeded 42 + f
+seed_inner <- 42
+# CS1 grouped random forest: REDUCED from 5,000 for cost
+n_tree_cv <- 1000
+# Permutations of every permutation test
+B_perm <- 500
+# CS1: character-level permutation
+seed_perm_cs1 <- 987202226
+# CS2 (d): within-fold permutation, fold seed 1
+seed_perm_d <- 20261008
+# CS2 (d'): permutation over the 5 assignments
+seed_perm_d5 <- 20261009
+# CS1: cluster bootstrap of accuracy differences (E8)
+B_boot <- 2000
+# CS1: seed of the cluster bootstrap
+seed_boot <- 123
+# Cores of parallel::mclapply()
+mc_cores <- 3
+
+# Tuning choices that the results rest on, printed in full
+tuning <-
+  c(paste0("Random 70/30 split (CS1): stratified by gender, seed 123; ",
+           n_folds, "-fold y-stratified cv.glmnet (seed 42), lambda.1se; ",
+           "random forest with ", n_tree, " trees, mtry over ", n_tune,
+           " values by ROC; bootstrap of accuracy differences, B = ", B),
+    paste0("Grouped CV: ", n_folds, " outer folds (CS1 drama: ",
+           "leave-one-drama-out, 5 folds, without the 3 imported Las/Sir ",
+           "arias); fold assignment repeated with seeds ",
+           paste(seeds_rep, collapse = ", "), " (drama: 1 deterministic run)"),
+    paste0("Inner cv.glmnet: ", n_folds, " folds grouped like the outer ones ",
+           "(y-stratified for random folds); seed ", seed_inner, " + fold ",
+           "in CS1 and the marginal sex classifier (E1), repeat seed + fold ",
+           "in the CS2 stratified and pooled designs (E2); scored at ",
+           "lambda.min (headline) and lambda.1se"),
+    paste0("Grouped random forest (CS1): ntree = ", n_tree_cv, " (REDUCED ",
+           "from ", n_tree, " for cost), mtry over ", n_tune, " values by ROC ",
+           "on inner group_folds() folds (stratified by gender for character ",
+           "folds), fold seed 1 only"),
+    paste0("Permutation tests: B = ", B_perm, "; CS1 within-fold character ",
+           "permutation, seed ", seed_perm_cs1, "; CS2 (d) within-fold ",
+           "singer permutation on the fold-seed-1 folds, seed ", seed_perm_d,
+           "; CS2 (d') singer permutation over the ", length(seeds_rep),
+           " fold assignments, seed ", seed_perm_d5),
+    paste0("Cluster bootstrap (CS1, E8): B = ", B_boot, ", seed ", seed_boot,
+           ", percentile 95% CIs, one-sided p = (1 + #{diff <= 0}) / (B + 1)"),
+    paste0("Ridge intervals (CS1): lambda.1se of the final fit, Bonferroni ",
+           "over the slopes, model-based and composer-clustered sandwich ",
+           "(anonymous arias as singleton clusters); conditional on lambda ",
+           "and on the feature filter"),
+    paste0("Feature contrasts (CS2): raw features standardized on the ",
+           "known-singer arias; singer-clustered HC1 SEs, t with G - 1 df; ",
+           "Holm across features, per contrast"),
+    paste0("Cores: ", mc_cores))
+cat(paste0("- ", tuning), sep = "\n")
 ```
 
 # Load libraries
@@ -70,196 +160,29 @@ sessionInfo()
 ```{r, functions}
 #| include: false
 #| cache: false
-knitr::opts_chunk$set(
-  echo = TRUE, cache = FALSE, warning = FALSE, message = FALSE,
-  fig.path = paste0("case_studies_files/case_study_", params$case_study, "/")
-)
+knitr::opts_chunk$set(echo = TRUE, cache = FALSE, warning = FALSE,
+                      message = FALSE,
+                      fig.path = paste0("case_studies_files/case_study_",
+                                        params$case_study, "/"))
 
-# Compute the AUC of a binary classifier.
-auc_binary <- function(y, p_hat) {
-
-  roc_auc_vec(
-    truth = y,
-    estimate = drop(p_hat),
-    event_level = "second"
-  )
-
-}
-
-# Confidence intervals for the coefficients of a logistic ridge fit.
-#
-# X: design matrix (n x p), WITHOUT an intercept column (added internally)
-# beta_hat: vector of coefficients (length p + 1), intercept first
-# lambda: penalty parameter in "theory" scale: (X'X + 2 * lambda * I)
-#         If the input of lambda is that from glmnet, then set
-#         lambda = n * lambda_glmnet / 2
-# level: confidence level, default 0.95
-# m: Bonferroni family size for the slope intervals; NULL (default) gives
-#    marginal intervals. The intercept is not a tested hypothesis and always
-#    receives the marginal interval.
-# Value: a tibble with one row per coefficient, intercept first
-#
-# Note: the recipe standardizes every baked column (numerics and dummy
-# indicators alike) to unit sample sd, so glmnet's internal standardization
-# (1 / n variance) rescales all columns by the same sqrt((n - 1) / n) factor
-# and the uniform 2 * lambda penalty below matches glmnet's effective
-# per-column penalty up to that common, asymptotically negligible factor.
-logistic_ridge_ci <- function(X, beta_hat, lambda, level = 0.95, m = NULL) {
-
-  p <- ncol(X)
-
-  # Design matrix with intercept column, matching beta_hat
-  X1 <- cbind("(Intercept)" = 1, X)
-
-  # Binomial weights of the Fisher information
-  eta_hat <- drop(X1 %*% beta_hat)
-  p_hat <- 1 / (1 + exp(-eta_hat))
-  w_hat <- p_hat * (1 - p_hat)
-
-  # Asymptotic covariance from Le Cessie & Van Houwelingen (1992, p. 194;
-  # https://www.jstor.org/stable/2347628)
-  # with the 2 * lambda ridge penalty and the intercept unpenalized.
-  # crossprod(X1 * sqrt(w_hat)) avoids the dense n x n weight matrix
-  XtWX <- crossprod(X1 * sqrt(w_hat))
-  pen <- diag(c(0, rep(2 * lambda, p)))
-  XtWX_lambda_inv <- solve(XtWX + pen)
-  asymp_var <- XtWX_lambda_inv %*% XtWX %*% XtWX_lambda_inv
-
-  # z-based CIs; slope intervals Bonferroni-adjusted when m is given
-  se <- sqrt(diag(asymp_var))
-  alpha <- 1 - level
-  alpha_slopes <- if (is.null(m)) alpha else alpha / m
-  zcrit <- qnorm(1 - c(alpha, rep(alpha_slopes, p)) / 2)
-  est <- as.numeric(beta_hat)
-  ci_low <- est - zcrit * se
-  ci_up <- est + zcrit * se
-
-  # Adjusted p-values are Bonferroni on the slopes, NA for the intercept
-  slope_names <- colnames(X) %||% paste0("x", seq_len(p))
-
-  # Return a tibble
-  tibble(
-    term = c("(Intercept)", slope_names),
-    estimate = est,
-    std_error = se,
-    ci_low = ci_low,
-    ci_up = ci_up,
-    z_value = estimate / std_error,
-    p_value = 2 * pnorm(-abs(z_value)),
-    p_value_adj = c(NA, pmin(1, (if (is.null(m)) 1 else m) * p_value[-1]))
-  )
-
-}
-
-# Collapse a set of regex alternatives into a single pattern
-alt <- function(...) paste(c(...), collapse = "|")
-
-# Windowed, count/sum, note-name, and syllable columns to exclude
-drop_terms <- c(
-  "_win_", "Count", "Sum", "Notes", "SoundingMeasures", "PartSop_Syllables"
-)
-
-# Categorical columns excluded from the feature set
-categorical_terms <- c(
-  "PartSop_Degree", "PartSop_IntervalM", "PartSop_IntervalP",
-  "PartSop_Intervald", "PartSop_Intervalm", "PartSop_MeanInterval",
-  "PartSop_SmallestIntervalAsc", "PartSop_LargestIntervalDesc",
-  "PartSop_IntervalA.2_Per", "PartSop_IntervalA.4_Per",
-  "PartSop_IntervalA.5_Per", "PartSop_IntervalA1_Per",
-  "PartSop_IntervalA11_Per", "PartSop_IntervalA2_Per",
-  "PartSop_IntervalA3_Per", "PartSop_IntervalA4_Per",
-  "PartSop_IntervalA5_Per", "PartSop_IntervalA6_Per",
-  "PartSop_IntervalA8_Per"
-)
-
-# Names of the non-categorical soprano features considered in the study:
-# the PartSop_* columns minus the windowed/count/note-name/syllable columns,
-# the note-name variants of the highest/lowest notes, and the categorical
-# interval descriptors.
-select_sop_features <- function(df) {
-
-  feats <- grep("^PartSop_", colnames(df), value = TRUE)
-  feats <- feats[!grepl(alt(drop_terms), feats)]
-  feats <- feats[!grepl("^PartSop_HighestNote($|_)|^PartSop_LowestNote($|_)",
-                        feats)]
-  feats[!grepl(alt(categorical_terms), feats)]
-
-}
-
-# Compute the aggregated F1 score of a classifier
-f1 <- function(y, y_hat, average = c("macro", "weighted")) {
-
-  # Ensure same factor levels
-  y <- factor(y)
-  y_hat <- factor(y_hat, levels = levels(y))
-  classes <- levels(y)
-  n <- length(y)
-  f1_per_class <- numeric(length(classes))
-  weights <- numeric(length(classes))
-
-  # Compute F1 score for each class
-  for (i in seq_along(classes)) {
-
-    cls <- classes[i]
-    tp <- sum(y_hat == cls & y == cls)
-    fp <- sum(y_hat == cls & y != cls)
-    fn <- sum(y_hat != cls & y == cls)
-    precision <- ifelse(tp + fp == 0, 0, tp / (tp + fp))
-    recall <- ifelse(tp + fn == 0, 0, tp / (tp + fn))
-    f1_cls <- ifelse(precision + recall == 0,
-                     0,
-                     2 * precision * recall / (precision + recall))
-    f1_per_class[i] <- f1_cls
-    weights[i] <- sum(y == cls) / n
-
-  }
-
-  # Aggregation of F1 scores
-  average <- match.arg(average)
-  if (average == "macro") {
-
-    return(mean(f1_per_class))
-
-  } else {
-
-    return(sum(weights * f1_per_class))
-
-  }
-
-}
-
-# Bootstrap distribution of the accuracy of a classifier
-boot_acc <- function(true_labels, pred_labels, n_boot = 1000, seed = 123) {
-
-  set.seed(seed) # It is key to ensure the same bootstrap samples are used
-  # for different applications of the function for different models
-  n <- length(true_labels)
-  acc <- numeric(n_boot)
-  for (i in seq_len(n_boot)) {
-
-    indices <- sample(1:n, size = n, replace = TRUE)
-    acc[i] <- mean(true_labels[indices] == pred_labels[indices])
-
-  }
-  return(acc)
-
-}
-
+# Shared machinery (data loader, recipe, metrics, ridge intervals, and the
+# grouped cross-validation, permutation, and contrast functions of the
+# revision analyses).
+source("revision/helpers.R")
 ```
 
 # Read dataset
 
 ```{r, read-data}
-# Load the single-source dataset, downloaded from Zenodo on first use. The
-# literal NA values in Sex (arias with no singer record) become real NAs, and
-# stringsAsFactors turns Gender/Sex and the four character-valued interval
-# features into factors with alphabetical levels, so the second level is the
-# masculine/male class in every case study
-data_file <- "sopranovoices.csv"
+# Load the single-source dataset, downloaded from Zenodo on first use
+# TODO: bump data_url/data_doi when the new Zenodo version (1,933 arias,
+# 1,899 analysed) is deposited; they still point to the superseded v2.0
+# record, which holds the previous extraction under another name
+data_file <- "sopranovoices_2026_11_21.csv"
 data_doi <- "10.5281/zenodo.21757127"
 data_url <- paste0("https://zenodo.org/records/21757127/files/",
                    "sopranovoices.csv?download=1")
-data_md5 <- "2b495d57628d67f962e8fe44fdfcb02d"
+data_md5 <- "fc61faa37e83c8c81f8364e80ef5a344"
 if (!file.exists(data_file)) {
 
   message("Downloading ", data_file, " from Zenodo (DOI ", data_doi, ")")
@@ -277,42 +200,165 @@ if (!file.exists(data_file)) {
 
 }
 
-# Guarantee that every run uses the exact deposited file
-stopifnot(identical(unname(tools::md5sum(data_file)), data_md5))
-df_all <- read.csv(data_file, stringsAsFactors = TRUE)
-stopifnot(nrow(df_all) == 1682, ncol(df_all) == 576)
+# load_corpus() guarantees that every run uses the exact extraction file
+# (MD5 checksum), keeps the 1,899 arias of the study's dramas (the 34 arias
+# of other dramas in the file are out of scope), turns the blank and literal
+# NA values in Sex and Singer (arias with no singer record) into real NAs,
+# and reads Gender/Sex as factors with alphabetical levels, so the second
+# level is the masculine/male class. It adds the grouping variables
+# composer_id and singer_id (unknown singers as one singleton group per
+# aria), production, text_id, rank3, and passion.
+df_all <- load_corpus(file = data_file, md5 = data_md5)
+stopifnot(nrow(df_all) == 1899, nlevels(df_all$Gender) == 2)
+
+# The 73 non-categorical soprano features of the study (name-based): the
+# original 86 minus the 13 descriptors that the 2026-11-14 extraction no
+# longer computes
+feats <- select_sop_features(df_all)
+stopifnot(length(feats) == 73)
 
 # Metadata columns, never used as predictors
-meta_cols <- c("AriaId", "ariaTitle", "AriaOpera", "Character", "Gender",
-               "Composer", "Year", "Singer", "Sex")
+meta_cols <- setdiff(colnames(df_all),
+                     grep("^PartSop_", colnames(df_all), value = TRUE))
+```
 
-# Case study subsets and target y:
-# 1 = all arias, y = character gender;
-# 2 = arias whose character gender aligns with the singer's sex, y = gender;
-# 3 = arias with a known singer, y = singer's sex
-df <- switch(
-  as.character(case_study),
-  "1" = df_all |>
-    mutate(y = Gender),
-  "2" = df_all |>
-    filter((Gender == "Feminine" & Sex == "Female") |
-             (Gender == "Masculine" & Sex == "Male")) |>
-    mutate(y = Gender),
-  "3" = df_all |>
-    filter(!is.na(Sex)) |>
-    mutate(y = Sex),
-  stop("Case study ", case_study, " not supported (expected 1, 2 or 3)")
-)
+```{asis, echo = cs1}
+# Corpus vocal ranges
+```
 
-# Drop metadata and any factor levels emptied by the filters
-df <- df |>
-  select(-all_of(meta_cols)) |>
-  droplevels()
+```{r, fig1-vocal-ranges}
+#| eval: !expr cs1
+#| include: !expr cs1
+#| fig.width: 7.5
+#| fig.height: 2.9
+# Two-panel boxplots of the arias' vocal ranges: highest and lowest notes by
+# premiering singer's sex (arias with a known singer) and by character gender
+# (all arias). Independent of the case study, so it is rendered only in the
+# case_study == 1 pass.
+make_ranges <- function(data, group, panel) {
+
+  mutate(bind_rows(tibble(group = group, note = "Highest notes",
+                          index = data$PartSop_HighestNoteIndex),
+                   tibble(group = group, note = "Lowest notes",
+                          index = data$PartSop_LowestNoteIndex)),
+         panel = panel)
+
+}
+singers <- filter(df_all, !is.na(Sex))
+ranges_df <- mutate(bind_rows(make_ranges(singers, as.character(singers$Sex),
+                                          "Singer"),
+                              make_ranges(df_all, as.character(df_all$Gender),
+                                          "Character")),
+                    panel = factor(panel, levels = c("Singer", "Character")))
+
+# C-note axis: note index 60 = C4, so octave number = index / 12 - 1
+c_breaks <- seq(48, 96, by = 12)
+plot_ranges <- ggplot(ranges_df, aes(x = group, y = index, fill = note)) +
+  geom_boxplot(outlier.shape = 1, outlier.size = 0.8) +
+  facet_wrap(~ panel, scales = "free_x", strip.position = "bottom") +
+  scale_fill_manual(values = c("Highest notes" = "grey35",
+                               "Lowest notes" = "grey85")) +
+  scale_y_continuous(breaks = c_breaks,
+                     labels = paste0("C", c_breaks / 12 - 1),
+                     limits = c(48, 96)) +
+  labs(x = NULL, y = "Note", fill = NULL) +
+  theme_bw() +
+  theme(strip.placement = "outside",
+        strip.background = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = c(0.998, 0.995),
+        legend.justification = c(1, 1),
+        legend.key.size = grid::unit(0.85, "lines"),
+        legend.text = element_text(size = 8),
+        # Careful with randomForest::margin()
+        legend.margin = ggplot2::margin(1, 3, 1, 1),
+        legend.background = element_rect(fill = "white", colour = "grey60",
+                                         linewidth = 0.3))
+plot_ranges
+
+# Save plot
+dir.create("plots", showWarnings = FALSE, recursive = TRUE)
+ggsave("plots/singers_vs_characters_ranges.png", plot = plot_ranges,
+       width = 7.5, height = 2.9, dpi = 300, bg = "white")
+```
+
+```{asis, echo = cs1}
+# Dataset summary tables
+```
+
+```{r, dataset-summary}
+#| eval: !expr cs1
+#| include: !expr cs1
+# Sources for the corpus-description tables of the paper: character gender vs.
+# premiering singer's sex (Table 1) and the per-character breakdown (Table 2).
+# Independent of the case study, so written only in the case_study == 1 pass.
+dir.create("results/dataset_summary", showWarnings = FALSE, recursive = TRUE)
+
+# Table 1: distribution of arias by character gender and singer sex
+singer_col <- factor(ifelse(is.na(df_all$Sex), "Unknown singers",
+                            paste(df_all$Sex, "singers")),
+                     levels = c("Male singers", "Female singers",
+                                "Unknown singers"))
+table1 <- rownames_to_column(as.data.frame.matrix(table(df_all$Gender,
+                                                        singer_col)),
+                             "Gender")
+write.csv(table1, "results/dataset_summary/table1_distribution.csv",
+          row.names = FALSE)
+kable(table1)
+
+# Table 2: per-character singer-sex breakdown
+table2 <-
+  arrange(summarise(group_by(df_all, Character),
+                    Gender = first(Gender),
+                    female_ratio = ifelse(sum(!is.na(Sex)) > 0,
+                                          sum(Sex == "Female", na.rm = TRUE) /
+                                            sum(!is.na(Sex)), NA),
+                    male_ratio = ifelse(sum(!is.na(Sex)) > 0,
+                                        sum(Sex == "Male", na.rm = TRUE) /
+                                          sum(!is.na(Sex)), NA),
+                    known = sum(!is.na(Sex)),
+                    total = n(),
+                    .groups = "drop"),
+          desc(known), desc(total))
+write.csv(table2, "results/dataset_summary/table2_characters.csv",
+          row.names = FALSE)
+kable(table2, digits = 2)
+```
+
+```{asis, echo = rs}
+# Random 70/30 split (continuity with the first submission)
+
+The model comparison of the first submission: one random 70/30 split stratified by gender, the recipe prepped on the training part, lasso and ridge logistic regressions at lambda.1se and a random forest with 5,000 trees, and the bootstrap of accuracy differences.
+```
+
+```{asis, echo = cs1}
+It is kept as a continuity row; the validation headline is the grouped cross-validation of the next section.
+```
+
+```{r, data-split}
+#| eval: !expr rs
+#| include: !expr rs
+# Case study 1: all arias; Case study 3: the aligned arias (singer's sex
+# matching the character's gender). y = character gender, metadata dropped.
+# df_rs keeps the metadata of the rows, in the same order.
+if (cs1) {
+
+  df_rs <- df_all
+
+} else {
+
+  aligned <- (df_all$Gender == "Feminine" & df_all$Sex %in% "Female") |
+    (df_all$Gender == "Masculine" & df_all$Sex %in% "Male")
+  df_rs <- df_all[aligned, ]
+  cells_rs <- table(df_rs$Gender, df_rs$Sex)
+  stopifnot(nrow(df_rs) == 1418, cells_rs["Feminine", "Female"] == 658,
+            cells_rs["Masculine", "Male"] == 760)
+
+}
+df <- droplevels(select(mutate(df_rs, y = Gender), -all_of(meta_cols)))
 
 # Number of observations per group
-df |>
-  group_by(y) |>
-  summarise(n = n(), .groups = "drop")
+summarise(group_by(df, y), n = n(), .groups = "drop")
 
 # Split into train / test (70% / 30%), stratified by y so that both sets
 # preserve the class balance of the full dataset.
@@ -322,165 +368,32 @@ train <- training(split_obj)
 test <- testing(split_obj)
 ```
 
-# Corpus vocal ranges
-
-```{r, fig1-vocal-ranges}
-#| fig.width: 7.5
-#| fig.height: 2.9
-# Two-panel boxplots of the arias' vocal ranges: highest and lowest notes by
-# premiering singer's sex (arias with a known singer) and by character gender
-# (all arias). Independent of the current case study, so it is rendered only
-# in the case_study == 1 pass.
-if (case_study == 1) {
-
-  make_ranges <- function(data, group, panel) {
-    bind_rows(
-      tibble(group = group, note = "Highest notes",
-             index = data$PartSop_HighestNoteIndex),
-      tibble(group = group, note = "Lowest notes",
-             index = data$PartSop_LowestNoteIndex)
-    ) |>
-      mutate(panel = panel)
-  }
-  singers <- df_all |> filter(!is.na(Sex))
-  ranges_df <- bind_rows(
-    make_ranges(singers, as.character(singers$Sex), "Singer"),
-    make_ranges(df_all, as.character(df_all$Gender), "Character")
-  ) |>
-    mutate(panel = factor(panel, levels = c("Singer", "Character")))
-
-  # C-note axis: note index 60 = C4, so octave number = index / 12 - 1
-  c_breaks <- seq(48, 96, by = 12)
-  plot_ranges <- ggplot(ranges_df, aes(x = group, y = index, fill = note)) +
-    geom_boxplot(outlier.shape = 1, outlier.size = 0.8) +
-    facet_wrap(~ panel, scales = "free_x", strip.position = "bottom") +
-    scale_fill_manual(values = c("Highest notes" = "grey35",
-                                 "Lowest notes" = "grey85")) +
-    scale_y_continuous(breaks = c_breaks,
-                       labels = paste0("C", c_breaks / 12 - 1),
-                       limits = c(48, 96)) +
-    labs(x = NULL, y = "Note", fill = NULL) +
-    theme_bw() +
-    theme(strip.placement = "outside",
-          strip.background = element_blank(),
-          axis.text.x = element_text(angle = 45, hjust = 1),
-          legend.position = c(0.998, 0.995),
-          legend.justification = c(1, 1),
-          legend.key.size = grid::unit(0.85, "lines"),
-          legend.text = element_text(size = 8),
-          # Careful with randomForest::margin()
-          legend.margin = ggplot2::margin(1, 3, 1, 1),
-          legend.background = element_rect(fill = "white", colour = "grey60",
-                                           linewidth = 0.3))
-  plot_ranges
-
-  # Save plot
-  dir.create("plots", showWarnings = FALSE, recursive = TRUE)
-  ggsave("plots/singers_vs_characters_ranges.png", plot = plot_ranges,
-         width = 7.5, height = 2.9, dpi = 300, bg = "white")
-
-}
-```
-
-# Dataset summary tables
-
-```{r, dataset-summary}
-# Sources for the corpus-description tables of the paper: character gender vs.
-# premiering singer's sex (Table 1) and the per-character breakdown (Table 2).
-# Independent of the current case study, so written only in the
-# case_study == 1 pass.
-if (case_study == 1) {
-
-  dir.create("results/dataset_summary", showWarnings = FALSE, recursive = TRUE)
-
-  # Table 1: distribution of arias by character gender and singer sex
-  singer_col <- factor(
-    ifelse(is.na(df_all$Sex), "Unknown singers",
-           paste(df_all$Sex, "singers")),
-    levels = c("Male singers", "Female singers", "Unknown singers")
-  )
-  table1 <- as.data.frame.matrix(table(df_all$Gender, singer_col)) |>
-    rownames_to_column("Gender")
-  write.csv(table1, "results/dataset_summary/table1_distribution.csv",
-            row.names = FALSE)
-  table1 |>
-    kable()
-
-  # Table 2: per-character singer-sex breakdown
-  table2 <- df_all |>
-    group_by(Character) |>
-    summarise(
-      Gender = first(Gender),
-      female_ratio = ifelse(sum(!is.na(Sex)) > 0,
-                            sum(Sex == "Female", na.rm = TRUE) /
-                              sum(!is.na(Sex)), NA),
-      male_ratio = ifelse(sum(!is.na(Sex)) > 0,
-                          sum(Sex == "Male", na.rm = TRUE) /
-                            sum(!is.na(Sex)), NA),
-      known = sum(!is.na(Sex)),
-      total = n(),
-      .groups = "drop"
-    ) |>
-    arrange(desc(known), desc(total))
-  write.csv(table2, "results/dataset_summary/table2_characters.csv",
-            row.names = FALSE)
-  table2 |>
-    kable(digits = 2)
-
-}
-```
-
 ```{r, recipes-subset}
+#| eval: !expr rs
+#| include: !expr rs
 # Feature selection is name-based (deterministic given the column names)
 selected_features <- select_sop_features(train)
-stopifnot(length(selected_features) == 86)
-train <- train |>
-  select(all_of(selected_features), y)
-test <- test |>
-  select(all_of(selected_features), y)
+stopifnot(identical(selected_features, feats))
+train <- select(train, all_of(selected_features), y)
+test <- select(test, all_of(selected_features), y)
 dim(train)
 dim(test)
 
 # Full dataset for the final-model recipe -- not interchangeable with
 # bind_rows(train, test) because row order may affect the lambda_hat selection
 # in the final ridge fit.
-combined <- df |>
-  select(all_of(selected_features), y)
+combined <- select(df, all_of(selected_features), y)
 ```
 
-# Preprocessing recipes
+```{asis, echo = rs}
+## Preprocessing
 
-```{r, recipes}
-# Preprocessing recipe
-preprocess_recipe <- function(data) {
-  recipe(y ~ ., data = data) |>
-    # Filter and impute all predictors BEFORE dummying.
-    step_zv(all_predictors()) |>
-    step_nzv(all_predictors()) |>
-    step_filter_missing(all_predictors(), threshold = 0.05) |>
-    step_impute_knn(all_predictors(), neighbors = 5) |>
-    # Collapse rare factor levels (BEFORE dummy creation)
-    step_other(all_nominal_predictors(), threshold = 0.10) |>
-    # Decorrelate numeric predictors only
-    step_corr(all_numeric_predictors(), threshold = 0.80) |>
-    step_lincomb(all_numeric_predictors(), max_steps = 20) |>
-    # Create dummy variables. With one_hot = TRUE every
-    # level surviving step_other() gets an indicator; dropping "_other" below
-    # then makes the pooled rare levels the reference
-    step_dummy(all_nominal_predictors(), one_hot = TRUE) |>
-    # Drop the dummies for the "other" level, making it the reference
-    step_rm(ends_with("_other")) |>
-    # Post-dummy cleanup
-    step_zv(all_predictors()) |>
-    step_nzv(all_predictors()) |>
-    step_lincomb(all_predictors(), max_steps = 20) |>
-    # Standardize LAST so the dummy indicators are standardized too and every
-    # column enters glmnet on unit-sd scale
-    step_normalize(all_numeric_predictors())
-}
+The recipe is `preprocess_recipe()` in `revision/helpers.R`: zero- and near-zero-variance filters, 5% missingness filter, 5-nearest-neighbour imputation, rare-level pooling, |r| > 0.8 correlation filter, linear-combination filter, one-hot dummies with the pooled rare levels as reference, and standardization of every column. All 73 features are numeric, so the rare-level pooling and the dummy steps never act.
 ```
 
 ```{r, recipes-bake}
+#| eval: !expr rs
+#| include: !expr rs
 # Train recipe using train data
 rec_train <- preprocess_recipe(data = train)
 prep_rec_train <- prep(rec_train)
@@ -509,124 +422,111 @@ write.csv(all_bake, paste0("preprocessed_datasets/all_bake_cs", case_study,
           row.names = FALSE)
 ```
 
-# Lasso logistic
-
-## Fitting
+```{asis, echo = rs}
+## Lasso logistic
+```
 
 ```{r, log1-fit}
+#| eval: !expr rs
+#| include: !expr rs
 # Fit by 10-fold cross-validation, with folds stratified by y and shared
 # between the lasso and ridge fits so that both models see the same partitions
 set.seed(42)
-train_bake_no_y <- train_bake |>
-  select(-y) |>
-  as.matrix()
+train_bake_no_y <- as.matrix(select(train_bake, -y))
 foldid_train <- caret::createFolds(train_bake$y, k = n_folds, list = FALSE)
 cv1_train <- cv.glmnet(x = train_bake_no_y, y = train_bake$y,
                        family = "binomial", alpha = 1, foldid = foldid_train)
 plot(cv1_train)
 ```
 
-## Predictions
-
 ```{r, log1-pred}
+#| eval: !expr rs
+#| include: !expr rs
 # Predictions
-test_train_bake_no_y <- test_train_bake |>
-  select(-y) |>
-  as.matrix()
+test_train_bake_no_y <- as.matrix(select(test_train_bake, -y))
 y_test_hat_LL <- predict(cv1_train, newx = test_train_bake_no_y,
                          s = "lambda.1se", type = "class")
 p_test_hat_LL <- predict(cv1_train, newx = test_train_bake_no_y,
                          s = "lambda.1se", type = "response")
-```
 
-## Metrics
-
-```{r, log1-metrics}
 # Metrics
 acc_LL <- mean(test$y == y_test_hat_LL)
 auc_LL <- auc_binary(test$y, p_test_hat_LL)
 f1_LL <- f1(test$y, y_test_hat_LL)
-data.frame("Accuracy" = acc_LL, "AUC" = auc_LL, "Macro_F1" = f1_LL) |>
-  kable(digits = 4)
+kable(data.frame("Accuracy" = acc_LL, "AUC" = auc_LL, "Macro_F1" = f1_LL),
+      digits = 4)
 ```
-
-## Relevant coefficients
 
 ```{r, log1-coefs}
+#| eval: !expr rs
+#| include: !expr rs
 # Extract nonzero coefficients for lambda.1se and order them by absolute value
-coefs1_train <- predict(cv1_train, s = "lambda.1se", type = "coefficients") |>
-  as.matrix() |>
-  as.data.frame() |>
-  rownames_to_column(var = "feature") |>
-  rename("coefficient" = "lambda.1se")
-coefs1_train |>
-  filter(coefficient != 0) |>
-  arrange(desc(abs(coefficient))) |>
-  kable(digits = 4)
+coefs1_train <- as.data.frame(as.matrix(predict(cv1_train, s = "lambda.1se",
+                                                type = "coefficients")))
+coefs1_train <- rename(rownames_to_column(coefs1_train, var = "feature"),
+                       "coefficient" = "lambda.1se")
+kable(arrange(filter(coefs1_train, coefficient != 0),
+              desc(abs(coefficient))),
+      digits = 4)
 ```
 
-# Ridge logistic model
-
-## Fitting
+```{asis, echo = rs}
+## Ridge logistic
+```
 
 ```{r, log0-fit}
+#| eval: !expr rs
+#| include: !expr rs
 # Fit by 10-fold cross-validation, reusing the stratified folds of the lasso
 cv0_train <- cv.glmnet(x = train_bake_no_y, y = train_bake$y,
                        family = "binomial", alpha = 0, foldid = foldid_train)
 plot(cv0_train)
 ```
 
-## Predictions
-
 ```{r, log0-pred}
+#| eval: !expr rs
+#| include: !expr rs
 # Predictions
 y_test_hat_RL <- predict(cv0_train, newx = test_train_bake_no_y,
                          s = "lambda.1se", type = "class")
 p_test_hat_RL <- predict(cv0_train, newx = test_train_bake_no_y,
                          s = "lambda.1se", type = "response")
-```
 
-## Metrics
-
-```{r, log0-metrics}
 # Metrics
 acc_RL <- mean(test$y == y_test_hat_RL)
 auc_RL <- auc_binary(test$y, p_test_hat_RL)
 f1_RL <- f1(test$y, y_test_hat_RL)
-data.frame("Accuracy" = acc_RL, "AUC" = auc_RL, "Macro_F1" = f1_RL) |>
-  kable(digits = 4)
+kable(data.frame("Accuracy" = acc_RL, "AUC" = auc_RL, "Macro_F1" = f1_RL),
+      digits = 4)
 ```
-
-## Relevant coefficients
 
 ```{r, log0-coefs}
+#| eval: !expr rs
+#| include: !expr rs
 # Extract coefficients and sort them by absolute value
-coefs0_train <- predict(cv0_train, s = "lambda.1se", type = "coefficients") |>
-  as.matrix() |>
-  as.data.frame() |>
-  rownames_to_column(var = "feature") |>
-  rename("coefficient" = "lambda.1se")
-coefs0_train |>
-  filter(coefficient != 0) |>
-  arrange(desc(abs(coefficient))) |>
-  head(30) |>
-  kable(digits = 4)
+coefs0_train <- as.data.frame(as.matrix(predict(cv0_train, s = "lambda.1se",
+                                                type = "coefficients")))
+coefs0_train <- rename(rownames_to_column(coefs0_train, var = "feature"),
+                       "coefficient" = "lambda.1se")
+kable(head(arrange(filter(coefs0_train, coefficient != 0),
+                   desc(abs(coefficient))),
+           30),
+      digits = 4)
 ```
 
-# Random forests
-
-## Fitting
+```{asis, echo = rs}
+## Random forest
+```
 
 ```{r, rf-fit}
-#| message: false
+#| eval: !expr rs
+#| include: !expr rs
 # Set seeds for reproducibility in caret with RF. caret expects a list of
 # length n_folds + 1: one integer vector per fold (as long as the tuning grid)
 # plus a final seed for the fit on the full training set.
 set.seed(42)
-rf_seeds <- c(
-  lapply(seq_len(n_folds), function(i) rep(i, n_tune)),
-  list(999L)
-)
+rf_seeds <- c(lapply(seq_len(n_folds), function(i) rep(i, n_tune)),
+              list(999L))
 
 # Define the cross-validation scheme
 cv_ctrl <- trainControl(method = "cv", number = n_folds, classProbs = TRUE,
@@ -640,58 +540,52 @@ rf_train <- train(x = train_bake_no_y, y = train_bake$y, method = "rf",
 plot(rf_train)
 ```
 
-## Predictions
-
 ```{r, rf-pred}
+#| eval: !expr rs
+#| include: !expr rs
 # Predictions
 y_test_hat_RF <- predict(rf_train, newdata = test_train_bake_no_y)
-positive_class <- levels(train_bake$y)[2] # "Class 1" is the second factor level
+# "Class 1" is the second factor level
+positive_class <- levels(train_bake$y)[2]
 p_test_hat_RF <- predict(rf_train, newdata = test_train_bake_no_y,
                          type = "prob")[, positive_class]
-```
 
-## Metrics
-
-```{r, rf-metrics}
 # Metrics
 acc_RF <- mean(test$y == y_test_hat_RF)
 auc_RF <- auc_binary(test$y, p_test_hat_RF)
 f1_RF <- f1(test$y, y_test_hat_RF)
-data.frame("Accuracy" = acc_RF, "AUC" = auc_RF, "Macro_F1" = f1_RF) |>
-  kable(digits = 4)
+kable(data.frame("Accuracy" = acc_RF, "AUC" = auc_RF, "Macro_F1" = f1_RF),
+      digits = 4)
 ```
-
-## Variables importance
 
 ```{r, rf-vars}
+#| eval: !expr rs
+#| include: !expr rs
 # Variables importance
 rf_importance <- varImp(rf_train)$importance
-rf_importance |>
-  rownames_to_column("feature") |>
-  arrange(desc(Overall)) |>
-  head(30) |>
-  kable(digits = 4)
+kable(head(arrange(rownames_to_column(rf_importance, "feature"),
+                   desc(Overall)),
+           30),
+      digits = 4)
 ```
 
-# Metrics for all models on test data
+```{asis, echo = rs}
+## Metrics for all models on test data
+```
 
 ```{r, save-predictions}
+#| eval: !expr rs
+#| include: !expr rs
 # Save predictions for all models
 dir.create("results/y_hats", showWarnings = FALSE, recursive = TRUE)
-datasets_to_save <- list(
-  RL = y_test_hat_RL,
-  LL = y_test_hat_LL,
-  RF = y_test_hat_RF,
-  y_true = test$y
-)
+datasets_to_save <- list(RL = y_test_hat_RL, LL = y_test_hat_LL,
+                         RF = y_test_hat_RF, y_true = test$y)
 for (name in names(datasets_to_save)) {
 
   # Coerce to a one-column data frame with a stable column name. Note that
   # is.vector() is FALSE for both the glmnet class-prediction matrices and the
   # y_true factor, so the labels have to be extracted with as.vector().
-  data_to_write <- data.frame(
-    prediction = as.vector(datasets_to_save[[name]])
-  )
+  data_to_write <- data.frame(prediction = as.vector(datasets_to_save[[name]]))
 
   # Construct filename
   file_name <- paste0("results/y_hats/", tolower(name), "_", case_study,
@@ -704,21 +598,25 @@ for (name in names(datasets_to_save)) {
 ```
 
 ```{r, all-metrics}
+#| eval: !expr rs
+#| include: !expr rs
 # Combine all metrics into a single table
-metrics_table <- data.frame(
-  Accuracy = c(acc_RL, acc_LL, acc_RF),
-  AUC = c(auc_RL, auc_LL, auc_RF),
-  Macro_F1 = c(f1_RL, f1_LL, f1_RF),
-  Model = c("Ridge Logistic (RL)", "Lasso Logistic (LL)",
-            "Random Forest (RF)")
-)
-metrics_table |>
-  kable(digits = 4)
+metrics_table <- data.frame(Accuracy = c(acc_RL, acc_LL, acc_RF),
+                            AUC = c(auc_RL, auc_LL, auc_RF),
+                            Macro_F1 = c(f1_RL, f1_LL, f1_RF),
+                            Model = c("Ridge Logistic (RL)",
+                                      "Lasso Logistic (LL)",
+                                      "Random Forest (RF)"))
+kable(metrics_table, digits = 4)
 ```
 
-# Bootstrap tests for model comparison
+```{asis, echo = rs}
+## Bootstrap tests for model comparison
+```
 
 ```{r, boot}
+#| eval: !expr rs
+#| include: !expr rs
 # Run bootstrapping of accuracy with predictions
 boot_RL <- boot_acc(test$y, y_test_hat_RL, n_boot = B, seed = 123)
 boot_LL <- boot_acc(test$y, y_test_hat_LL, n_boot = B, seed = 123)
@@ -738,19 +636,20 @@ ci_diff_RL <- quantile(diff_boot_RF_RL, probs = ci_probs)
 ci_diff_LL <- quantile(diff_boot_RF_LL, probs = ci_probs)
 
 # Add bootstrap tests to metrics table
-metrics_table <- metrics_table |>
-  mutate(
-    ci_diff_lo = c(ci_diff_RL[1], ci_diff_LL[1], NA),
-    ci_diff_up = c(ci_diff_RL[2], ci_diff_LL[2], NA),
-    pval_better = c(p_RF_vs_RL, p_RF_vs_LL, NA)
-  )
-metrics_table |>
-  kable(digits = 4)
+metrics_table <- mutate(metrics_table,
+                        ci_diff_lo = c(ci_diff_RL[1], ci_diff_LL[1], NA),
+                        ci_diff_up = c(ci_diff_RL[2], ci_diff_LL[2], NA),
+                        pval_better = c(p_RF_vs_RL, p_RF_vs_LL, NA))
+kable(metrics_table, digits = 4)
 ```
 
-# Comparison with majority class baseline
+```{asis, echo = rs}
+## Comparison with majority class baseline
+```
 
 ```{r, mc-baseline}
+#| eval: !expr rs
+#| include: !expr rs
 # Majority Class (MC) prediction baseline - always predict most common class
 class_probs <- table(train$y) / length(train$y)
 majority_class_train <- names(sort(class_probs, decreasing = TRUE))[1]
@@ -782,31 +681,31 @@ ci_diff_LL_MC <- quantile(diff_boot_LL_MC, probs = ci_probs)
 ci_diff_RF_MC <- quantile(diff_boot_RF_MC, probs = ci_probs)
 
 # Combine all metrics into a single table
-metrics_table_MC <- data.frame(
-  Accuracy = c(acc_RL, acc_LL, acc_RF, acc_MC),
-  AUC = c(auc_RL, auc_LL, auc_RF, auc_MC),
-  Macro_F1 = c(f1_RL, f1_LL, f1_RF, f1_MC),
-  ci_diff_lo = c(ci_diff_RL_MC[1], ci_diff_LL_MC[1], ci_diff_RF_MC[1], NA),
-  ci_diff_up = c(ci_diff_RL_MC[2], ci_diff_LL_MC[2], ci_diff_RF_MC[2], NA),
-  pval_better = c(p_RL_vs_MC, p_LL_vs_MC, p_RF_vs_MC, NA),
-  Model = c("Ridge Logistic (RL)", "Lasso Logistic (LL)",
-            "Random Forest (RF)", "Majority Class (MC)")
-)
-metrics_table_MC |>
-  kable(digits = 4)
+metrics_table_MC <-
+  data.frame(Accuracy = c(acc_RL, acc_LL, acc_RF, acc_MC),
+             AUC = c(auc_RL, auc_LL, auc_RF, auc_MC),
+             Macro_F1 = c(f1_RL, f1_LL, f1_RF, f1_MC),
+             ci_diff_lo = c(ci_diff_RL_MC[1], ci_diff_LL_MC[1],
+                            ci_diff_RF_MC[1], NA),
+             ci_diff_up = c(ci_diff_RL_MC[2], ci_diff_LL_MC[2],
+                            ci_diff_RF_MC[2], NA),
+             pval_better = c(p_RL_vs_MC, p_LL_vs_MC, p_RF_vs_MC, NA),
+             Model = c("Ridge Logistic (RL)", "Lasso Logistic (LL)",
+                       "Random Forest (RF)", "Majority Class (MC)"))
+kable(metrics_table_MC, digits = 4)
 
 # In a combined table
-metrics_table_combined <- metrics_table_MC |>
-  mutate(ci_diff_lo_MC = ci_diff_lo, ci_diff_up_MC = ci_diff_up,
-         pval_better_MC = pval_better) |>
-  mutate(ci_diff_lo_RF = c(metrics_table$ci_diff_lo, NA),
-         ci_diff_up_RF = c(metrics_table$ci_diff_up, NA),
-         pval_better_RF = c(metrics_table$pval_better, NA)) |>
-  select(Model, Accuracy, AUC, Macro_F1,
+metrics_table_combined <-
+  select(mutate(mutate(metrics_table_MC,
+                       ci_diff_lo_MC = ci_diff_lo, ci_diff_up_MC = ci_diff_up,
+                       pval_better_MC = pval_better),
+                ci_diff_lo_RF = c(metrics_table$ci_diff_lo, NA),
+                ci_diff_up_RF = c(metrics_table$ci_diff_up, NA),
+                pval_better_RF = c(metrics_table$pval_better, NA)),
+         Model, Accuracy, AUC, Macro_F1,
          ci_diff_lo_RF, ci_diff_up_RF, pval_better_RF,
          ci_diff_lo_MC, ci_diff_up_MC, pval_better_MC)
-metrics_table_combined |>
-  kable(digits = 4)
+kable(metrics_table_combined, digits = 4)
 
 # Save table of all metrics + bootstrap tests
 dir.create("results/case_studies", showWarnings = FALSE, recursive = TRUE)
@@ -815,35 +714,294 @@ write.csv(metrics_table_combined, paste0("results/case_studies/all_results_",
           row.names = FALSE)
 ```
 
+```{asis, echo = rs}
 \scriptsize
-
-```{r, latex-table}
-# Print LaTeX table
-latex_table <- metrics_table_combined |>
-  mutate(ci_RF = paste0("$(", sprintf("%.4f", ci_diff_lo_RF), ", ",
-                        sprintf("%.4f", ci_diff_up_RF), ")$"),
-         ci_MC = paste0("$(", sprintf("%.4f", ci_diff_lo_MC), ", ",
-                        sprintf("%.4f", ci_diff_up_MC), ")$"),
-         p_RF = sprintf("%.4f", pval_better_RF),
-         p_MC = sprintf("%.4f", pval_better_MC)) |>
-  select(Model, Accuracy, AUC, Macro_F1, ci_RF, p_RF, ci_MC, p_MC)
-latex_table |>
-  kable(digits = 4)
-latex_table |>
-  kable(digits = 4, format = "latex", booktabs = TRUE, escape = FALSE) |>
-  print()
 ```
 
-\normalsize
+```{r, latex-table}
+#| eval: !expr rs
+#| include: !expr rs
+# Print LaTeX table
+latex_table <-
+  select(mutate(metrics_table_combined,
+                ci_RF = paste0("$(", sprintf("%.4f", ci_diff_lo_RF), ", ",
+                               sprintf("%.4f", ci_diff_up_RF), ")$"),
+                ci_MC = paste0("$(", sprintf("%.4f", ci_diff_lo_MC), ", ",
+                               sprintf("%.4f", ci_diff_up_MC), ")$"),
+                p_RF = sprintf("%.4f", pval_better_RF),
+                p_MC = sprintf("%.4f", pval_better_MC)),
+         Model, Accuracy, AUC, Macro_F1, ci_RF, p_RF, ci_MC, p_MC)
+kable(latex_table, digits = 4)
+print(kable(latex_table, digits = 4, format = "latex", booktabs = TRUE,
+            escape = FALSE))
+```
 
-# Ridge logistic for inference and final model on all data (train + test)
+```{asis, echo = rs}
+\normalsize
+```
+
+```{asis, echo = cs1}
+# Grouped cross-validation
+
+Ridge and lasso under random, composer, character (leave-character-out, the headline), and drama (leave-one-drama-out) folds, with the settings of `revision/E1_grouped_cv.R`. The fold-averaged AUC at lambda.min is the headline metric. Under grouped folds the 1-SE rule over-shrinks towards the training-fold prior, which moves against the held-out characters (gender is constant within character and a few characters hold many arias), so the accuracy at lambda.1se falls below chance while the AUC stays informative. `prior` counts the folds where at least 95% of the held-out arias get the training majority class (predictions collapsed onto the training prior), and `null_1se`/`null_min` the folds where the selected lambda is the top of the path (the null model).
+```
+
+```{r, grouped-cv}
+#| eval: !expr cs1
+#| include: !expr cs1
+# Ridge (alpha = 0) and lasso (alpha = 1) under each fold scheme and fold
+# seed: outer folds from scheme_folds() (character folds assigned within
+# gender), recipe prepped on each training fold, inner cv.glmnet folds
+# grouped like the outer ones (y-stratified for random folds) and seeded
+# seed_inner + fold, predictions at lambda.min and lambda.1se.
+t0 <- Sys.time()
+data_cs1 <- mutate(df_all, y = Gender)
+schemes_cs1 <- c("random", "composer", "character", "drama")
+runs <- filter(expand.grid(scheme = schemes_cs1, alpha = c(0, 1),
+                           seed = seeds_rep, stringsAsFactors = FALSE),
+               !(scheme == "drama" & seed > 1))
+res_cv <- lapply(seq_len(nrow(runs)), function(i) {
+
+  grouped_cv_run(d = data_cs1, scheme = runs$scheme[i], alpha = runs$alpha[i],
+                 seed = runs$seed[i], feats = feats, k = n_folds,
+                 seed_inner = seed_inner, mc_cores = mc_cores)
+
+})
+names(res_cv) <- paste(runs$scheme, ifelse(runs$alpha == 0, "ridge", "lasso"),
+                       runs$seed, sep = "_")
+runs_metrics <- mutate(bind_rows(lapply(res_cv, `[[`, "metrics")),
+                       rule = ifelse(rule == "p_1se", "lambda_1se",
+                                     "lambda_min"))
+runs_folds <- bind_rows(lapply(res_cv, `[[`, "folds"))
+timings["Grouped CV, ridge and lasso"] <- mins_since(t0)
+message(nrow(runs), " cross-validations in ",
+        round(timings["Grouped CV, ridge and lasso"], 1), " min")
+```
+
+```{r, grouped-rf}
+#| eval: !expr cs1
+#| include: !expr cs1
+# Random forest under character and composer folds (fold seed 1), with
+# 1,000 trees: REDUCED from the 5,000 of the random split for cost. mtry
+# tuned over 5 values by ROC on inner group_folds() folds (stratified by
+# gender under character folds).
+t0 <- Sys.time()
+rf_res <- lapply(c(character = "character", composer = "composer"),
+                 function(s) {
+
+  rf_oof(d = data_cs1, scheme = s, seed = 1, feats = feats, k = n_folds,
+         n_tree = n_tree_cv, n_tune = n_tune, seed_inner = seed_inner,
+         mc_cores = mc_cores)
+
+})
+rf_metrics <- bind_rows(lapply(names(rf_res), function(s) {
+
+  oof <- rf_res[[s]]$oof
+  mutate(oof_metrics(oof = oof, rule = "p_rf")$summary,
+         scheme = s, model = "rf", seed = 1, rule = "none",
+         n_prior = n_prior(oof = oof, col = "p_rf"), n_null_1se = NA,
+         n_null_min = NA, n_folds = n_distinct(oof$fold),
+         n_one_class = sum(tapply(oof$y, oof$fold,
+                                  function(y) length(unique(y)) < 2)))
+
+}))
+
+# Safeguards of the inner tuning: one-class inner held-out folds and NA ROC
+# resamples (caret averages the ROC over the remaining ones).
+rf_folds <- bind_rows(lapply(names(rf_res), function(s) {
+
+  mutate(rf_res[[s]]$info, scheme = s, .before = 1)
+
+}))
+kable(rf_folds)
+timings["Grouped random forest"] <- mins_since(t0)
+```
+
+```{r, grouped-summary}
+#| eval: !expr cs1
+#| include: !expr cs1
+# Mean (sd) over the fold-assignment repeats; auc, bal_acc, and macro_f1
+# averaged over folds (the AUC is never pooled across grouped folds), acc and
+# acc_mc (per-fold majority class of the training folds) pooled over folds.
+cv_summary <-
+  mutate(arrange(mutate(summarise_repeats(metrics = bind_rows(runs_metrics,
+                                                              rf_metrics)),
+                        scheme = factor(scheme, levels = schemes_cs1),
+                        model = factor(model,
+                                       levels = c("ridge", "lasso", "rf"))),
+                 scheme, model, rule),
+         scheme = as.character(scheme), model = as.character(model))
+kable(select(mutate(cv_summary,
+                    rule = sub("lambda_", "", rule),
+                    auc = fmt_sd(auc, auc_sd), acc = fmt_sd(acc, acc_sd),
+                    bal_acc = fmt_sd(bal_acc, bal_acc_sd),
+                    macro_f1 = fmt_sd(macro_f1, macro_f1_sd),
+                    acc_mc = fmt_sd(acc_mc, acc_mc_sd),
+                    prior = paste0(n_prior, "/", n_folds),
+                    null_1se = ifelse(model == "rf", "",
+                                      paste0(n_null_1se, "/", n_folds)),
+                    null_min = ifelse(model == "rf", "",
+                                      paste0(n_null_min, "/", n_folds))),
+             scheme, model, rule, reps = n_rep, auc, acc, bal_acc, macro_f1,
+             acc_mc, prior, null_1se, null_min))
+
+# Export
+write.csv(cv_summary, "results/case_studies/grouped_cv_case_study_1.csv",
+          row.names = FALSE)
+write.csv(runs_metrics, "results/case_studies/grouped_cv_runs_case_study_1.csv",
+          row.names = FALSE)
+write.csv(runs_folds,
+          "results/case_studies/grouped_cv_folds_case_study_1.csv",
+          row.names = FALSE)
+write.csv(rf_folds,
+          "results/case_studies/grouped_cv_rf_folds_case_study_1.csv",
+          row.names = FALSE)
+
+# Headline: leave-character-out ridge
+get_cv <- function(sc, mo, ru, col) {
+
+  cv_summary[[col]][cv_summary$scheme == sc & cv_summary$model == mo &
+                      cv_summary$rule == ru]
+
+}
+lco <- c(auc_min = get_cv("character", "ridge", "lambda_min", "auc"),
+         auc_1se = get_cv("character", "ridge", "lambda_1se", "auc"),
+         acc_min = get_cv("character", "ridge", "lambda_min", "acc"),
+         bal_acc_min = get_cv("character", "ridge", "lambda_min", "bal_acc"),
+         acc_1se = get_cv("character", "ridge", "lambda_1se", "acc"),
+         acc_mc = get_cv("character", "ridge", "lambda_min", "acc_mc"),
+         auc_random_min = get_cv("random", "ridge", "lambda_min", "auc"))
+round(lco, 3)
+```
+
+```{asis, echo = cs1}
+# Character-level permutation test
+
+Leave-character-out ridge (fold seed 1), E1's within-fold variant: the gender labels are permuted among the characters of each outer fold, which keeps the number of masculine and feminine characters per fold, so it is the exact conditional permutation distribution given folds assigned at random within gender. The AUC ignores the class balance and is the statistic to report; the accuracy is not a valid permutation statistic here, because characters differ in size and permuting their labels moves the aria-level masculine share.
+```
+
+```{r, permutation-cs1}
+#| eval: !expr cs1
+#| include: !expr cs1
+t0 <- Sys.time()
+perm_cs1 <- perm_test_character(d = data_cs1, feats = feats, seed_folds = 1,
+                                B = B_perm, seed = seed_perm_cs1, k = n_folds,
+                                seed_inner = seed_inner, mc_cores = mc_cores)
+
+# The observed labels reproduce the cross-validation of fold seed 1 exactly
+obs_run <- filter(runs_metrics, scheme == "character", model == "ridge",
+                  seed == 1)
+for (r in c("1se", "min")) {
+
+  o_r <- obs_run[obs_run$rule == paste0("lambda_", r), ]
+  stopifnot(abs(perm_cs1$obs[paste0("acc_", r)] - o_r$acc) < 1e-12,
+            abs(perm_cs1$obs[paste0("auc_", r)] - o_r$auc) < 1e-12)
+
+}
+
+# Permutation p-values, (1 + #{null >= observed}) / (B + 1)
+stats_perm <- c("acc_1se", "acc_min", "auc_1se", "auc_min")
+perm_summary <-
+  tibble(variant = "within_fold",
+         statistic = stats_perm,
+         B = B_perm,
+         observed = unname(perm_cs1$obs[stats_perm]),
+         perm_mean = unname(colMeans(perm_cs1$null[, stats_perm])),
+         perm_q95 = unname(apply(perm_cs1$null[, stats_perm], 2, quantile,
+                                 probs = 0.95, names = FALSE)),
+         p_value = unname(sapply(stats_perm, function(st) {
+
+           (1 + sum(perm_cs1$null[, st] >= perm_cs1$obs[st])) / (B_perm + 1)
+
+         })),
+         mean_null_1se_folds = mean(perm_cs1$null[, "n_null_1se"]),
+         total_auc_na_folds = sum(perm_cs1$null[, "n_auc_na"]))
+kable(perm_summary, digits = 3)
+write.csv(perm_summary, "results/case_studies/permutation_case_study_1.csv",
+          row.names = FALSE)
+timings["Character-level permutation"] <- mins_since(t0)
+```
+
+```{asis, echo = cs1}
+# Mean out-of-fold P(masculine) per character
+
+Leave-character-out ridge, fold seed 1. Under grouped folds the training share of masculine arias moves with the held-out fold, and a shrunken model predicts close to it: `shift = mean P(masculine) - train_prev` is the feature-driven shift. `tier` is the modal rank tier of the character.
+```
+
+```{r, character-probs}
+#| eval: !expr cs1
+#| include: !expr cs1
+oof_ch <- res_cv[["character_ridge_1"]]$oof
+train_prev <- sapply(seq_len(n_folds), function(f) {
+
+  mean(oof_ch$y[oof_ch$fold != f] == "Masculine")
+
+})
+tier_char <- tapply(as.character(data_cs1$rank3), data_cs1$Character,
+                    function(x) names(which.max(table(x))))
+char_probs <-
+  arrange(mutate(summarise(group_by(oof_ch, Character = group, gender = y,
+                                    fold),
+                           n_arias = n(), mean_p_1se = mean(p_1se),
+                           mean_p_min = mean(p_min), .groups = "drop"),
+                 tier = tier_char[Character], train_prev = train_prev[fold],
+                 shift_1se = mean_p_1se - train_prev,
+                 shift_min = mean_p_min - train_prev),
+          desc(mean_p_1se))
+kable(char_probs, digits = 3)
+write.csv(char_probs, "results/case_studies/character_probs_case_study_1.csv",
+          row.names = FALSE)
+
+# Characters whose lambda.min shift moves against their gender
+kable(select(filter(char_probs,
+                    sign(shift_min) != ifelse(gender == "Masculine", 1, -1)),
+             Character, gender, tier, n_arias, shift_min),
+      digits = 3)
+```
+
+```{asis, echo = cs1}
+# Cluster bootstrap of accuracy differences
+
+Out-of-fold accuracies of fold seed 1 under character and composer folds; whole characters or composers are resampled with replacement (the same draws for every comparison). Differences in accuracy points, percentile 95% CI, one-sided p-value (H1: first model better). `mc_fold`: per-fold majority class of the training folds; `mc_global`: always Masculine, the MC row of the random split. A CI that covers 0 is "no significant difference", not equivalence.
+```
+
+```{r, cluster-boot}
+#| eval: !expr cs1
+#| include: !expr cs1
+boot_res <- bind_rows(lapply(c("character", "composer"), function(s) {
+
+  cluster_boot_acc(o_r = res_cv[[paste0(s, "_ridge_1")]]$oof,
+                   o_l = res_cv[[paste0(s, "_lasso_1")]]$oof,
+                   o_f = rf_res[[s]]$oof, scheme = s, B = B_boot,
+                   seed = seed_boot)
+
+}))
+kable(boot_res, digits = 3)
+write.csv(boot_res,
+          "results/case_studies/cluster_bootstrap_case_study_1.csv",
+          row.names = FALSE)
+```
+
+```{asis, echo = rs}
+# Ridge logistic for inference and final model on all data
+
+The recipe is prepped on all arias and the ridge is tuned by 10-fold y-stratified cross-validation (seed 42) at lambda.1se, where the 1-SE rule does not collapse. The intervals target the ridge projection at the selected lambda and are conditional on lambda and on the feature filter; they are Bonferroni-adjusted over the slopes.
+```
+
+```{asis, echo = cs3}
+S3 Appendix reports the model-based intervals; the composer-clustered ones are exported too.
+```
+
+```{asis, echo = cs1}
+The paper's intervals are the composer-clustered sandwich (per-aria estimating functions of the penalized problem, i.e., likelihood scores centred at their share of the penalty gradient, summed within composer; anonymous arias are singleton clusters); the model-based intervals of the first submission are exported for reference.
+```
 
 ```{r, ridge-inf-fit}
+#| eval: !expr rs
+#| include: !expr rs
 # Fit ridge
 set.seed(42)
-all_bake_no_y <- all_bake |>
-  select(-y) |>
-  as.matrix()
+all_bake_no_y <- as.matrix(select(all_bake, -y))
 foldid_all <- caret::createFolds(all_bake$y, k = n_folds, list = FALSE)
 cv0_all <- cv.glmnet(x = all_bake_no_y, y = all_bake$y, family = "binomial",
                      alpha = 0, foldid = foldid_all)
@@ -852,65 +1010,107 @@ cv0_all
 ```
 
 ```{r, ridge-inf-coefs}
+#| eval: !expr rs
+#| include: !expr rs
 #| out.width: '100%'
 #| fig.width: 10
 #| fig.height: 10
 # Bonferroni-corrected confidence intervals for all coefficients; the family
-# is the p slopes of this case study (the intercept keeps a marginal CI)
+# is the p slopes (the intercept keeps a marginal CI).
 p_slopes <- ncol(all_bake_no_y)
-ci_df_all <- logistic_ridge_ci(X = all_bake_no_y,
-                               beta_hat = coef(cv0_all, s = cv0_all$lambda.1se),
-                               lambda = nrow(all_bake) * cv0_all$lambda.1se / 2,
-                               level = level, m = p_slopes)
+beta_all <- coef(cv0_all, s = cv0_all$lambda.1se)
+lambda_all <- nrow(all_bake) * cv0_all$lambda.1se / 2
+
+# Model-based covariance (first submission)
+ci_df_all <- logistic_ridge_ci(X = all_bake_no_y, beta_hat = beta_all,
+                               lambda = lambda_all, level = level,
+                               m = p_slopes)
+
+# Composer-clustered covariance (the paper's intervals). The rows of all_bake
+# are the rows of df_rs, in the same order.
+stopifnot(identical(all_bake$y, df_rs$Gender))
+ci_df_composer <- logistic_ridge_ci(X = all_bake_no_y, beta_hat = beta_all,
+                                    lambda = lambda_all, level = level,
+                                    m = p_slopes, y = all_bake$y,
+                                    cluster = df_rs$composer_id)
+cat("Composer clusters:", n_distinct(df_rs$composer_id), "for",
+    p_slopes + 1, "coefficients\n")
 
 # Effect sizes as percent changes in odds, exported to CSV for the paper
-ci_df_all <- ci_df_all |>
-  mutate(
-    pct_change = (exp(estimate) - 1) * 100,
-    pct_low = (exp(ci_low) - 1) * 100,
-    pct_up = (exp(ci_up) - 1) * 100
-  )
+pct_odds <- function(ci) {
+
+  mutate(ci, pct_change = (exp(estimate) - 1) * 100,
+         pct_low = (exp(ci_low) - 1) * 100,
+         pct_up = (exp(ci_up) - 1) * 100)
+
+}
+ci_df_all <- pct_odds(ci = ci_df_all)
+ci_df_composer <- pct_odds(ci = ci_df_composer)
 dir.create("results/final_model", showWarnings = FALSE, recursive = TRUE)
 write.csv(ci_df_all, paste0("results/final_model/ci_df_case_study_",
                             case_study, ".csv"),
           row.names = FALSE)
+write.csv(ci_df_composer, paste0("results/final_model/ci_df_composer_",
+                                 "case_study_", case_study, ".csv"),
+          row.names = FALSE)
 
-# Significant slopes with and without the Bonferroni correction, for reference
-slopes_df <- ci_df_all |>
-  filter(term != "(Intercept)")
+# Significant slopes with and without the Bonferroni correction
+slopes_df <- filter(ci_df_all, term != "(Intercept)")
+slopes_comp <- filter(ci_df_composer, term != "(Intercept)")
 zcrit_marg <- qnorm(1 - (1 - level) / 2)
-data.frame(
-  Rule = c("Unadjusted (marginal CI excludes 0)",
-           "Bonferroni (simultaneous CI excludes 0)"),
-  N_selected = c(sum(abs(slopes_df$z_value) > zcrit_marg),
-                 sum(sign(slopes_df$ci_low * slopes_df$ci_up) > 0)),
-  N_total = nrow(slopes_df)
-) |>
-  kable()
+zcrit_bonf <- qnorm(1 - (1 - level) / (2 * p_slopes))
+sig_rules <-
+  data.frame(Rule =
+               c("Unadjusted, model-based (marginal CI excludes 0)",
+                 "Bonferroni, model-based (simultaneous CI excludes 0)",
+                 "Bonferroni, composer-clustered (simultaneous CI excludes 0)"),
+             N_selected =
+               c(sum(abs(slopes_df$z_value) > zcrit_marg),
+                 sum(sign(slopes_df$ci_low * slopes_df$ci_up) > 0),
+                 sum(sign(slopes_comp$ci_low * slopes_comp$ci_up) > 0)),
+             N_total = nrow(slopes_df))
+kable(sig_rules)
 
-# Filter significant slopes (corrected CI excluding zero), order by effect size
-ci_df <- slopes_df |>
-  filter(sign(ci_low * ci_up) > 0) |>
-  mutate(
-    term = factor(term, levels = term[order(pct_change, decreasing = FALSE)]
-    )
-  )
-ci_df |>
-  select(term, pct_change, pct_low, pct_up, p_value, p_value_adj) |>
-  arrange(desc(pct_change)) |>
-  kable(digits = 4)
+# Slopes closest to the Bonferroni threshold under composer clustering
+kable(head(select(arrange(mutate(slopes_comp, abs_z = abs(z_value),
+                                 z_bonf = zcrit_bonf,
+                                 significant = abs_z > z_bonf),
+                          abs(abs_z - z_bonf)),
+                  term, estimate, std_error, abs_z, z_bonf, significant),
+           3),
+      digits = 4)
 
-# Plot of coefficients in odds
-plot_RL <- ggplot(ci_df, aes(x = term, y = pct_change,
-                             ymin = pct_low, ymax = pct_up)) +
+# Model-based significant slopes, for reference
+kable(arrange(select(filter(slopes_df, sign(ci_low * ci_up) > 0),
+                     term, pct_change, pct_low, pct_up, p_value, p_value_adj),
+              desc(pct_change)),
+      digits = 4)
+
+# Composer-clustered significant slopes (the paper's figure), ordered by
+# effect size.
+ci_df <- mutate(filter(slopes_comp, sign(ci_low * ci_up) > 0),
+                term = factor(term,
+                              levels = term[order(pct_change,
+                                                  decreasing = FALSE)]))
+
+# Feature labels without the PartSop_ prefix, as in the paper
+ci_df_plot <- mutate(ci_df,
+                     term = factor(sub("^PartSop_", "", term),
+                                   levels = sub("^PartSop_", "", levels(term))))
+kable(arrange(select(ci_df, term, estimate, std_error, pct_change, pct_low,
+                     pct_up, p_value, p_value_adj),
+              desc(pct_change)),
+      digits = 4)
+
+# Plot of coefficients in odds, composer-clustered intervals
+plot_RL <- ggplot(ci_df_plot, aes(x = term, y = pct_change,
+                                  ymin = pct_low, ymax = pct_up)) +
   geom_pointrange() +
   geom_hline(yintercept = 0, linetype = 2) +
   coord_flip() +
-  labs(
-    x = NULL,
-    y = paste0("Percent change in odds (per 1-SD increase in each predictor;",
-               "\ninterval-category indicators standardized as well)")
-  ) +
+  labs(x = NULL,
+       y = paste0("Percent change in the odds of a masculine character per ",
+                  "1-SD increase")) +
   theme_bw()
 plot_RL
 
@@ -932,12 +1132,1114 @@ glmnet_summary <- data.frame("Accuracy" = acc_all_RL, "AUC" = auc_all_RL,
                              "Macro_F1" = f1_all_RL,
                              "Model" = "Ridge Logistic (RL)",
                              "Evaluation" = "In-sample (train + test)")
-glmnet_summary |>
-  kable(digits = 4)
+kable(glmnet_summary, digits = 4)
 
 # Save results
-dir.create("results/final_model", showWarnings = FALSE, recursive = TRUE)
 write.csv(glmnet_summary, paste0("results/final_model/rl_final_model_results",
                                  "_case_study_", case_study, ".csv"),
           row.names = FALSE)
+```
+
+```{asis, echo = cs1}
+# Checks against the revision analyses
+
+Every number of this report that the paper quotes is checked against the phase-1 outputs in `revision/results/` (not modified here), with tolerance 1e-6 on real values and exact agreement on counts. The table is exported before the assertion, so that a failed check is still recorded.
+```
+
+```{r, checks-cs1}
+#| eval: !expr cs1
+#| include: !expr cs1
+rr <- function(f) read.csv(file.path("revision/results", f))
+checks <- list()
+
+# Random split: ridge held-out accuracy and test size vs E0_fidelity.csv
+e0 <- rr("E0_fidelity.csv")
+checks[[length(checks) + 1]] <-
+  check_agree(check = "E0_fidelity.csv: random-split ridge test accuracy",
+              x = acc_RL, ref = e0$acc)
+checks[[length(checks) + 1]] <-
+  check_agree(check = "E0_fidelity.csv: random-split test size",
+              x = nrow(test), ref = e0$n_test, tol = 0)
+
+# Grouped CV vs E1_metrics.csv, Gender rows of the schemes run here
+e1 <- filter(rr("E1_metrics.csv"), target == "Gender", scheme %in% schemes_cs1)
+chk <- inner_join(cv_summary, e1, by = c("scheme", "model", "rule"),
+                  suffix = c("", "_e1"))
+stopifnot(nrow(chk) == nrow(cv_summary), nrow(chk) == nrow(e1))
+for (col in c("acc", "acc_sd", "bal_acc", "bal_acc_sd", "macro_f1",
+              "macro_f1_sd", "auc", "auc_sd", "acc_mc", "acc_mc_sd")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E1_metrics.csv: ", col, " (", nrow(chk),
+                               " rows)"),
+                x = chk[[col]], ref = chk[[paste0(col, "_e1")]])
+
+}
+for (col in c("n_rep", "n_prior", "n_null_1se", "n_folds", "n_one_class")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E1_metrics.csv: ", col, " (", nrow(chk),
+                               " rows)"),
+                x = chk[[col]], ref = chk[[paste0(col, "_e1")]], tol = 0)
+
+}
+lco_e1 <- arrange(filter(e1, scheme == "character", model == "ridge"), rule)
+lco_qmd <- arrange(filter(cv_summary, scheme == "character", model == "ridge"),
+                   rule)
+checks[[length(checks) + 1]] <-
+  check_agree(check =
+                "E1_metrics.csv: leave-character-out ridge AUC (1se, min)",
+              x = lco_qmd$auc, ref = lco_e1$auc)
+checks[[length(checks) + 1]] <-
+  check_agree(check =
+                "E1_metrics.csv: leave-character-out ridge accuracy (1se, min)",
+              x = lco_qmd$acc, ref = lco_e1$acc)
+
+# Permutation test vs E1_permutation_summary.csv, within-fold variant
+e1_perm <- filter(rr("E1_permutation_summary.csv"), variant == "within_fold")
+e1_perm <- e1_perm[match(perm_summary$statistic, e1_perm$statistic), ]
+for (col in c("observed", "perm_mean", "perm_q95", "p_value",
+              "mean_null_1se_folds")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E1_permutation_summary.csv (within_fold): ",
+                               col),
+                x = perm_summary[[col]], ref = e1_perm[[col]])
+
+}
+
+# Cluster bootstrap vs E1_bootstrap.csv
+e1_boot <- rr("E1_bootstrap.csv")
+stopifnot(identical(paste(boot_res$scheme, boot_res$comparison),
+                    paste(e1_boot$scheme, e1_boot$comparison)))
+for (col in c("n_groups", "acc_a", "acc_b", "diff_pts", "ci_low_pts",
+              "ci_up_pts", "p_one_sided")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E1_bootstrap.csv: ", col),
+                x = boot_res[[col]], ref = e1_boot[[col]])
+
+}
+
+# Per-character probabilities vs E1_character_probs.csv
+e1_char <- rr("E1_character_probs.csv")
+e1_char <- e1_char[match(char_probs$Character, e1_char$Character), ]
+for (col in c("fold", "n_arias", "mean_p_1se", "mean_p_min", "train_prev",
+              "shift_1se", "shift_min")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E1_character_probs.csv: ", col),
+                x = char_probs[[col]], ref = e1_char[[col]])
+
+}
+checks[[length(checks) + 1]] <-
+  check_agree(check = "E1_character_probs.csv: gender and tier",
+              x = char_probs$tier == e1_char$tier &
+                as.character(char_probs$gender) == e1_char$gender,
+              ref = rep(TRUE, nrow(char_probs)), tol = 0)
+
+# Ridge intervals vs E5 (CS1, lambda.1se): model-based and composer-clustered
+e5 <- filter(rr("E5_ci_long.csv"), case_study == 1,
+             lambda_rule == "lambda_1se")
+for (m in c("model", "cluster_composer")) {
+
+  ci_m <- if (m == "model") slopes_df else slopes_comp
+  ref_m <- e5[e5$method == m, ]
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E5_ci_long.csv (", m, "): identical terms"),
+                x = identical(ci_m$term, ref_m$term), ref = TRUE,
+                tol = 0)
+  ref_m <- ref_m[match(ci_m$term, ref_m$term), ]
+  for (col in c("estimate", "std_error", "ci_low", "ci_up")) {
+
+    checks[[length(checks) + 1]] <-
+      check_agree(check = paste0("E5_ci_long.csv (", m, "): ", col),
+                  x = ci_m[[col]], ref = ref_m[[col]])
+
+  }
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E5_ci_long.csv (", m, "): Bonferroni-",
+                               "significant slopes"),
+                x = ci_m$ci_low * ci_m$ci_up > 0, ref = ref_m$sig, tol = 0)
+
+}
+
+# Composer-clustered significant set vs E5_comparison.csv and E5_counts.csv
+e5_cmp <- filter(rr("E5_comparison.csv"), case_study == 1)
+sig_e5 <- sort(e5_cmp$term[e5_cmp$sig_cluster_composer])
+sig_qmd <- sort(as.character(ci_df$term))
+e5_n <- filter(rr("E5_counts.csv"), case_study == 1,
+               method == "cluster_composer", lambda_rule == "lambda_1se")
+checks[[length(checks) + 1]] <-
+  check_agree(check = paste0("E5_comparison.csv: composer-clustered ",
+                             "significant slopes ", "(identical set)"),
+              x = identical(sig_qmd, sig_e5), ref = TRUE, tol = 0)
+checks[[length(checks) + 1]] <-
+  check_agree(check = paste0("E5_counts.csv: number of composer-clustered ",
+                             "significant slopes"),
+              x = length(sig_qmd), ref = e5_n$n_sig, tol = 0)
+
+# Export, then assert
+checks <- bind_rows(checks)
+write.csv(checks, "results/case_studies/checks_case_study_1.csv",
+          row.names = FALSE)
+kable(checks, digits = 12)
+stopifnot(all(checks$pass))
+```
+
+```{asis, echo = cs3}
+# Checks against the revision analyses
+
+The final ridge is checked against the case study "2" (aligned arias, lambda.1se) model-based intervals of `revision/results/E5_ci_long.csv` (not modified here), with tolerance 1e-6 on real values and exact agreement on the terms and the significant slopes. The table is exported before the assertion, so that a failed check is still recorded.
+```
+
+```{r, checks-cs3}
+#| eval: !expr cs3
+#| include: !expr cs3
+rr <- function(f) read.csv(file.path("revision/results", f))
+checks <- list()
+
+# Ridge intervals vs E5 (its case study "2": aligned arias, lambda.1se),
+# model-based
+e5 <- filter(rr("E5_ci_long.csv"), case_study == 2, method == "model",
+             lambda_rule == "lambda_1se")
+checks[[length(checks) + 1]] <-
+  check_agree(check = "E5_ci_long.csv (case study 2, model): identical terms",
+              x = identical(slopes_df$term, e5$term), ref = TRUE, tol = 0)
+e5 <- e5[match(slopes_df$term, e5$term), ]
+for (col in c("estimate", "std_error", "ci_low", "ci_up")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E5_ci_long.csv (case study 2, model): ", col),
+                x = slopes_df[[col]], ref = e5[[col]])
+
+}
+checks[[length(checks) + 1]] <-
+  check_agree(check = paste0("E5_ci_long.csv (case study 2, model): ",
+                             "Bonferroni-significant slopes"),
+              x = slopes_df$ci_low * slopes_df$ci_up > 0, ref = e5$sig,
+              tol = 0)
+
+# Export, then assert
+checks <- bind_rows(checks)
+write.csv(checks, "results/case_studies/checks_case_study_3.csv",
+          row.names = FALSE)
+kable(checks, digits = 12)
+stopifnot(all(checks$pass))
+```
+
+```{asis, echo = cs2}
+# Case study 2 data
+
+The arias with a known premiering singer. Cross-cast: the singer's sex differs from the character's gender; in every stratified subset below the minority class is exactly the cross-cast cell.
+```
+
+```{r, data-cs2}
+#| eval: !expr cs2
+#| include: !expr cs2
+stopifnot(requireNamespace("sandwich", quietly = TRUE),
+          requireNamespace("tidyr", quietly = TRUE))
+known <- mutate(filter(df_all, !is.na(Sex)),
+                cross = (Gender == "Masculine") != (Sex == "Male"))
+cells <- table(known$Gender, known$Sex)
+cells
+stopifnot(nrow(known) == 1615, cells["Feminine", "Female"] == 658,
+          cells["Feminine", "Male"] == 119, cells["Masculine", "Female"] == 78,
+          cells["Masculine", "Male"] == 760)
+```
+
+```{asis, echo = cs2}
+# Sex within each character gender and reverse controls
+
+(a) The singer's sex within masculine roles and within feminine roles. (b) The character's gender within female singers and within male singers: (a) and (b) share the minority cells (78 Masculine/Female arias from 36 singers; 119 Feminine/Male arias from 26 singers), so the reverse controls are power-matched by construction. Ridge with the settings of `revision/E2_disentangle.R`: singer-grouped outer folds stratified by whether the singer has a cross-cast aria (so every test fold holds minority-class arias), 5 fold assignments (seeds 1-5), inner cv.glmnet folds grouped by singer and seeded repeat seed + fold. AUC within each fold, then averaged; `auc_sd` is the sd across repeats, `auc_se_fold` the sd of the fold AUCs over sqrt(10), averaged over repeats. `n_null_*`: folds where the selected lambda is the null model (AUC 0.5 by construction). Balanced accuracy is at chance throughout because the minority class is never predicted at the 0.5 threshold: the AUC is the informative metric.
+```
+
+```{r, within-gender}
+#| eval: !expr cs2
+#| include: !expr cs2
+t0 <- Sys.time()
+
+# Rows of (b) are ordered to pair with (a): masculine roles and female
+# singers share the 78 Masculine/Female arias; feminine roles and male
+# singers share the 119 Feminine/Male arias.
+designs <- tribble(~analysis, ~subset, ~target, ~by, ~level,
+                   "a", "Sex in masculine roles", "Sex", "Gender", "Masculine",
+                   "a", "Sex in feminine roles", "Sex", "Gender", "Feminine",
+                   "b", "Gender in female singers", "Gender", "Sex", "Female",
+                   "b", "Gender in male singers", "Gender", "Sex", "Male")
+ab <- run_designs(dat = known, designs = designs, schemes = "singer",
+                  seeds = seeds_rep, feats = feats, k = n_folds,
+                  n_inner = n_folds, mc_cores = mc_cores)
+kable(ab$info)
+summary_ab <-
+  select(arrange(left_join(summarise_runs(per_fold = ab$per_fold), ab$info,
+                           by = c("analysis", "subset")),
+                 analysis, subset, rule),
+         analysis, subset, scheme, rule, auc, auc_sd, auc_se_fold, bal_acc,
+         acc, acc_mc, n_null_1se, n_null_min, n_one_class, n_folds, n,
+         n_minority, n_singers_minority)
+kable(select(summary_ab, -scheme), digits = 3)
+write.csv(summary_ab, "results/case_studies/within_gender_case_study_2.csv",
+          row.names = FALSE)
+write.csv(ab$per_fold,
+          "results/case_studies/within_gender_folds_case_study_2.csv",
+          row.names = FALSE)
+
+# Fold-averaged lambda.min AUC of (a) per fold assignment
+kable(tidyr::pivot_wider(summarise(group_by(filter(ab$per_fold,
+                                                   analysis == "a",
+                                                   rule == "p_min"),
+                                            subset, seed),
+                                   auc = mean(auc), .groups = "drop"),
+                         names_from = seed, names_prefix = "seed_",
+                         values_from = auc),
+      digits = 3)
+timings["(a) and (b)"] <- mins_since(t0)
+```
+
+```{asis, echo = cs2}
+# Singer-level permutation tests
+
+(d') The headline test: the statistic is the mean over the 5 singer-grouped fold assignments of (a) of the fold-averaged AUC at lambda.min, so the observed values are the 5-repeat means of (a). The singer-level sex labels are permuted among all the singers of a stratum (male/female singer counts kept) with the 5 fold assignments held fixed; the permuted labellings are less balanced across folds than the observed one, on which the folds were stratified, so the test is conservative relative to an exact one that redraws the folds per permutation. (d) The within-fold permutation on the fold-seed-1 folds, exact for that single assignment; it calibrates (d') and its null sd enters the power bounds of E2. The AUC at the end of the default glmnet path (not tuned on the outcome, never the null model) is a diagnostic only.
+```
+
+```{r, permutation-cs2}
+#| eval: !expr cs2
+#| include: !expr cs2
+t0 <- Sys.time()
+strata_a <- c(Masculine = "Sex in masculine roles",
+              Feminine = "Sex in feminine roles")
+perm_d <- list()
+perm_d5 <- list()
+for (lv in names(strata_a)) {
+
+  d <- subset_y(dat = known, target = "Sex", by = "Gender", level = lv)
+  perm_d[[strata_a[lv]]] <-
+    perm_test_singer(d = d, feats = feats, seeds = 1, B = B_perm,
+                     seed = seed_perm_d, within_fold = TRUE, k = n_folds,
+                     n_inner = n_folds, mc_cores = mc_cores)
+  perm_d5[[strata_a[lv]]] <-
+    perm_test_singer(d = d, feats = feats, seeds = seeds_rep, B = B_perm,
+                     seed = seed_perm_d5, within_fold = FALSE, k = n_folds,
+                     n_inner = n_folds, mc_cores = mc_cores)
+
+  # The observed statistics are those of (a): seed 1, and the 5-repeat mean
+  ref <- summarise(group_by(filter(ab$per_fold, subset == strata_a[lv],
+                                   rule == "p_min"),
+                            seed),
+                   auc = mean(auc), .groups = "drop")
+  stopifnot(abs(perm_d[[strata_a[lv]]]$obs["auc_min"] -
+                  ref$auc[ref$seed == 1]) < 1e-10,
+            abs(perm_d5[[strata_a[lv]]]$obs["auc_min"] -
+                  mean(ref$auc)) < 1e-10)
+
+}
+
+# Permutation table: observed, null mean/sd/95% quantile, p-value
+perm_row <- function(pt, sb, test, stats, labels) {
+
+  tibble(test = test,
+         subset = sb,
+         statistic = labels,
+         observed = unname(pt$obs[stats]),
+         null_mean = unname(colMeans(pt$null[, stats])),
+         null_sd = unname(apply(pt$null[, stats], 2, sd)),
+         null_q95 = unname(apply(pt$null[, stats], 2, quantile, probs = 0.95)),
+         p_value = unname(sapply(stats, function(st) {
+
+           (1 + sum(pt$null[, st] >= pt$obs[st])) / (nrow(pt$null) + 1)
+
+         })),
+         B = nrow(pt$null))
+
+}
+perm_tab <- bind_rows(lapply(strata_a, function(sb) {
+
+  bind_rows(perm_row(pt = perm_d5[[sb]], sb = sb, test = "(d') 5 assignments",
+                     stats = c("auc_min", "auc_end", "auc_min_seed1",
+                               "auc_end_seed1"),
+                     labels = c("lambda.min, mean of 5 assignments",
+                                "path end (diagnostic), mean of 5 assignments",
+                                "lambda.min, seed 1 only (calibration vs. (d))",
+                                "path end, seed 1 only (calibration vs. (d))")),
+            perm_row(pt = perm_d[[sb]], sb = sb,
+                     test = "(d) within-fold, seed 1",
+                     stats = c("auc_min", "auc_1se", "auc_end"),
+                     labels = c("lambda.min", "lambda.1se",
+                                "path end (diagnostic)")))
+
+}))
+kable(perm_tab, digits = 3)
+
+# Safeguards per labelling: null model at lambda.min, one-class test folds
+# (AUC undefined, dropped from the fold average).
+perm_safe <- bind_rows(lapply(strata_a, function(sb) {
+
+  bind_rows(lapply(c("(d') 5 assignments", "(d) within-fold, seed 1"),
+                   function(tst) {
+
+    pt <- if (grepl("5", tst)) perm_d5[[sb]] else perm_d[[sb]]
+    tibble(test = tst, subset = sb,
+           n_folds = n_folds * ifelse(grepl("5", tst), length(seeds_rep), 1),
+           obs_null_min = pt$obs[["n_null_min"]],
+           perm_null_min_mean = mean(pt$null[, "n_null_min"]),
+           obs_one_class = pt$obs[["n_one_class"]],
+           perm_one_class_mean = mean(pt$null[, "n_one_class"]),
+           perm_one_class_max = max(pt$null[, "n_one_class"]))
+
+  }))
+
+}))
+kable(perm_safe, digits = 3)
+write.csv(perm_tab, "results/case_studies/permutation_case_study_2.csv",
+          row.names = FALSE)
+timings["Permutation tests (d) and (d')"] <- mins_since(t0)
+```
+
+```{asis, echo = cs2}
+# Power of (a)
+
+Singer-clustered SE of the fold-averaged AUC (fold sd over sqrt(10), averaged over repeats) and the upper 95% bound `auc_upper95`. The fold SE ignores that the fold AUCs share training data and sit at exactly 0.5 when the null model is selected, so the bound is also given with the permutation sd: of the seed-1 statistic (d) as in E2 (`auc_upper95_perm`), and of the 5-assignment statistic (d') (`auc_upper95_perm5`), whose observed value is the 5-repeat mean used here. `perm_q95`/`perm5_q95`: the AUC an observed signal must exceed to be detected.
+```
+
+```{r, power}
+#| eval: !expr cs2
+#| include: !expr cs2
+power <- select(filter(summary_ab, analysis == "a"), subset, rule, auc,
+                auc_se_fold, auc_sd, n_minority, n_singers_minority)
+power <- mutate(power, auc_upper95 = auc + qnorm(0.975) * auc_se_fold)
+power <- left_join(power,
+                   transmute(filter(perm_tab,
+                                    test == "(d) within-fold, seed 1",
+                                    statistic != "path end (diagnostic)"),
+                             subset, rule = statistic, perm_sd = null_sd,
+                             perm_q95 = null_q95),
+                   by = c("subset", "rule"))
+power <- mutate(power, auc_upper95_perm = auc + qnorm(0.975) * perm_sd)
+power <- left_join(power,
+                   transmute(filter(perm_tab, statistic ==
+                                      "lambda.min, mean of 5 assignments"),
+                             subset, rule = "lambda.min", perm5_sd = null_sd,
+                             perm5_q95 = null_q95),
+                   by = c("subset", "rule"))
+power <- mutate(power, auc_upper95_perm5 = auc + qnorm(0.975) * perm5_sd)
+stopifnot(all(power$n_singers_minority[power$subset ==
+                                         "Sex in masculine roles"] == 36),
+          all(power$n_singers_minority[power$subset ==
+                                         "Sex in feminine roles"] == 26))
+kable(power, digits = 3)
+write.csv(power, "results/case_studies/power_case_study_2.csv",
+          row.names = FALSE)
+```
+
+```{asis, echo = cs2}
+# Pooled conditional models
+
+(c) All 1,615 arias, singer-grouped folds (the same folds for both models within a repeat), 5 repeats. The stratum enters as an unpenalized 0/1 column (`cov_` prefix) added before the recipe: Sex ~ Gender + features and Gender ~ Sex + features. The feature-free baseline is a plain unpenalized `glm()` on the stratum indicator fitted on each training fold; it predicts the training proportion of the positive class in each stratum, so its within-stratum AUC is 0.5 by construction. Deviance is the out-of-fold binomial deviance per aria; `auc_in_fem`/`auc_in_masc` are within feminine/masculine roles for the Sex model and within female/male singers for the Gender model; `n_features_null`: folds where the selected lambda shrinks all features to zero (the fit reduces to the baseline).
+```
+
+```{r, pooled}
+#| eval: !expr cs2
+#| include: !expr cs2
+t0 <- Sys.time()
+pooled_models <-
+  tribble(~model, ~target, ~stratum, ~cov, ~cov_level,
+          "Sex ~ Gender", "Sex", "Gender", "cov_gender_masc", "Masculine",
+          "Gender ~ Sex", "Gender", "Sex", "cov_sex_male", "Male")
+pooled_fold <- list()
+for (s in seeds_rep) {
+
+  # Same singer folds for both models within a repeat (paired comparisons)
+  fold <- cross_folds(d = known, scheme = "singer", seed = s, k = n_folds)
+  for (j in seq_len(nrow(pooled_models))) {
+
+    pm <- pooled_models[j, ]
+    d <- known
+    d$y <- d[[pm$target]]
+    d[[pm$cov]] <- as.numeric(d[[pm$stratum]] == pm$cov_level)
+    cv <- cv_oof(df = d[, c(feats, pm$cov, "y")], fold = fold, alpha = 0,
+                 inner_group = d$singer_id, penalty_free = "cov_",
+                 n_inner = n_folds, seed = s, mc_cores = mc_cores)
+
+    # The stratum indicator must survive the recipe, unpenalized, in every
+    # fold.
+    stopifnot(all(sapply(cv$cols, function(x) pm$cov %in% x)),
+              all(cv$folds$n_free == 1))
+
+    # Feature-free baseline
+    p_base <- numeric(nrow(d))
+    for (f in seq_len(n_folds)) {
+
+      fit <- glm(formula = reformulate(pm$cov, response = "y"),
+                 family = binomial, data = d[fold != f, ])
+      p_base[fold == f] <- predict(fit, newdata = d[fold == f, ],
+                                   type = "response")
+
+    }
+    oof <- mutate(cv$oof, p_base = p_base[row], stratum = d[[pm$stratum]][row])
+    pf <- ungroup(group_modify(group_by(oof, fold),
+                               function(o, key) pooled_metrics(o)))
+    pf <- left_join(pf, select(cv$folds, fold, lambda_min, lambda_1se,
+                               null_1se, null_min),
+                    by = "fold")
+    pf <- mutate(pf, features_null = case_when(rule == "p_1se" ~ null_1se,
+                                               rule == "p_min" ~ null_min,
+                                               TRUE ~ NA),
+                 model = pm$model, seed = s, .before = 1)
+    stopifnot(all(is.finite(pf$dev)))
+    pooled_fold[[length(pooled_fold) + 1]] <- pf
+
+  }
+
+}
+pooled_fold <- bind_rows(pooled_fold)
+
+# Deviance gain of the features over the baseline: per fold, then mean and
+# fold SE within a repeat, then averaged over repeats. Positive = the
+# features lower the out-of-fold deviance.
+gain <- tidyr::pivot_wider(select(pooled_fold, model, seed, fold, rule, dev),
+                           names_from = rule, values_from = dev)
+gain <- mutate(gain, gain_min = p_base - p_min, gain_1se = p_base - p_1se)
+gain <- summarise(group_by(gain, model, seed),
+                  gain_min_se = sd(gain_min) / sqrt(n()),
+                  gain_1se_se = sd(gain_1se) / sqrt(n()),
+                  gain_min = mean(gain_min), gain_1se = mean(gain_1se),
+                  .groups = "drop")
+gain <- summarise(group_by(gain, model),
+                  across(c(gain_min, gain_min_se, gain_1se, gain_1se_se), mean),
+                  .groups = "drop")
+summary_pooled <- summarise(group_by(pooled_fold, model, rule, seed),
+                            dev = weighted.mean(dev, n),
+                            auc = mean(auc),
+                            n_na_fem = sum(is.na(auc_in_fem)),
+                            n_na_masc = sum(is.na(auc_in_masc)),
+                            auc_in_fem = mean(auc_in_fem, na.rm = TRUE),
+                            auc_in_masc = mean(auc_in_masc, na.rm = TRUE),
+                            n_features_null = sum(features_null),
+                            .groups = "drop")
+summary_pooled <- summarise(group_by(summary_pooled, model, rule),
+                            dev = mean(dev), auc = mean(auc),
+                            auc_in_fem = mean(auc_in_fem),
+                            auc_in_masc = mean(auc_in_masc),
+                            n_na_fem = sum(n_na_fem),
+                            n_na_masc = sum(n_na_masc),
+                            n_features_null = sum(n_features_null),
+                            .groups = "drop")
+summary_pooled <-
+  mutate(summary_pooled,
+         rule = unname(c(p_1se = "+ features, lambda.1se",
+                         p_min = "+ features, lambda.min",
+                         p_base = "baseline (glm, no features)")[rule]))
+kable(summary_pooled, digits = 3)
+kable(gain, digits = 4)
+write.csv(summary_pooled, "results/case_studies/pooled_case_study_2.csv",
+          row.names = FALSE)
+write.csv(gain, "results/case_studies/pooled_gain_case_study_2.csv",
+          row.names = FALSE)
+timings["(c) pooled models"] <- mins_since(t0)
+```
+
+```{asis, echo = cs2}
+# Marginal singer's-sex classifier
+
+The singer's sex on all 1,615 known-singer arias (old Case study 3), ridge with the settings of `revision/E1_grouped_cv.R`: random y-stratified folds and singer-grouped folds, 5 fold assignments, inner folds seeded 42 + fold. Its AUC mixes the character's gender with the singer's sex (1,418 of the 1,615 arias have a singer of the character's gender), so it is reported as one row, not as evidence of a sex signal.
+```
+
+```{r, marginal-sex}
+#| eval: !expr cs2
+#| include: !expr cs2
+t0 <- Sys.time()
+data_sex <- droplevels(mutate(filter(df_all, !is.na(Sex)), y = Sex))
+stopifnot(nrow(data_sex) == 1615, levels(data_sex$y)[2] == "Male")
+runs_sex <- expand.grid(scheme = c("random", "singer"), seed = seeds_rep,
+                        stringsAsFactors = FALSE)
+sex_metrics <- bind_rows(lapply(seq_len(nrow(runs_sex)), function(i) {
+
+  grouped_cv_run(d = data_sex, scheme = runs_sex$scheme[i], alpha = 0,
+                 seed = runs_sex$seed[i], feats = feats, k = n_folds,
+                 seed_inner = seed_inner, mc_cores = mc_cores)$metrics
+
+}))
+sex_metrics <- mutate(sex_metrics, rule = ifelse(rule == "p_1se", "lambda_1se",
+                                                 "lambda_min"))
+sex_summary <- summarise_repeats(metrics = sex_metrics)
+kable(select(sex_summary, scheme, rule, n_rep, auc, auc_sd, acc, bal_acc,
+             acc_mc, n_prior, n_null_1se, n_null_min, n_folds),
+      digits = 3)
+write.csv(sex_summary, "results/case_studies/marginal_sex_case_study_2.csv",
+          row.names = FALSE)
+timings["Marginal sex classifier"] <- mins_since(t0)
+```
+
+```{asis, echo = cs2}
+# Expected-accuracy arithmetic (E9)
+
+Reviewer 2's argument: a gender-only classifier with the Case study 1 accuracy, scored against the singer's sex, is right whenever it is right about the gender of a coinciding aria or wrong about the gender of a cross-cast one. The inputs are the held-out ridge accuracies of the random 70/30 split (seed 123): the Case study 1 continuity row (gender) and the same split on the known-singer arias with y = sex (old Case study 3), recomputed here at full precision. The argument is symmetric: a sex-only signal would produce the same marginal accuracies, so only the conditional designs above identify anything. The independence assumption is checked directly with the Case study 1 out-of-fold gender accuracy within each Gender x Sex cell (character folds, 5 assignments, inner folds seeded repeat seed + fold as in E2; lambda.min is the headline rule); a classifier tracking the singer's sex would fall below 0.5 in the cross-cast cells. SEs are singer-clustered.
+```
+
+```{r, e9}
+#| eval: !expr cs2
+#| include: !expr cs2
+t0 <- Sys.time()
+
+# (i) Arithmetic. Held-out accuracies of the random 70/30 split.
+split_cs1 <- split_ridge_acc(df = select(mutate(df_all, y = Gender),
+                                         all_of(feats), y))
+split_sex <- split_ridge_acc(df = data_sex[, c(feats, "y")])
+acc_cs1 <- unname(split_cs1["acc"])
+acc_sex <- unname(split_sex["acc"])
+n_test_sex <- unname(split_sex["n_test"])
+stopifnot(n_test_sex == 485)
+n_coinc <- sum(!known$cross)
+coinc <- n_coinc / nrow(known)
+stopifnot(n_coinc == 1418)
+se_sex <- sqrt(acc_sex * (1 - acc_sex) / n_test_sex)
+
+# Gender-only classifier scored against sex, and the symmetric case
+exp_sex <- acc_cs1 * coinc + (1 - acc_cs1) * (1 - coinc)
+exp_cs1 <- acc_sex * coinc + (1 - acc_sex) * (1 - coinc)
+acc_sex_needed <- (acc_cs1 - (1 - coinc)) / (2 * coinc - 1)
+arith <-
+  tibble(quantity =
+           c("CS1 held-out accuracy (gender)", "Coincidence rate",
+             "Expected sex accuracy, gender-only signal",
+             "Observed held-out accuracy (sex)", "Sex test size",
+             "Binomial SE of the sex accuracy",
+             "z (observed - expected) / SE",
+             "Expected CS1 accuracy, sex-only signal at the sex accuracy",
+             "Sex accuracy a sex-only signal needs to give CS1 accuracy"),
+         value = c(acc_cs1, coinc, exp_sex, acc_sex, n_test_sex, se_sex,
+                   (acc_sex - exp_sex) / se_sex, exp_cs1, acc_sex_needed))
+kable(arith, digits = 4)
+write.csv(arith, "results/case_studies/e9_arithmetic_case_study_2.csv",
+          row.names = FALSE)
+
+# (ii) Case study 1 gender accuracy within each Gender x Sex cell
+data_cs1 <- mutate(df_all, y = Gender)
+cell <- paste(data_cs1$Gender, ifelse(is.na(data_cs1$Sex), "Unknown",
+                                      as.character(data_cs1$Sex)),
+              sep = " / ")
+e9 <- list()
+for (s in seeds_rep) {
+
+  sf <- scheme_folds(d = data_cs1, scheme = "character", seed = s,
+                     k = n_folds)
+  cv <- cv_oof(df = data_cs1[, c(feats, "y")], fold = sf$fold, alpha = 0,
+               inner_group = sf$group, n_inner = n_folds, seed = s,
+               mc_cores = mc_cores)
+  oof <- mutate(cv$oof, cell = cell[row], singer = data_cs1$singer_id[row],
+                sex = data_cs1$Sex[row])
+  for (r in c("p_1se", "p_min")) {
+
+    masc_hat <- oof[[r]] > 0.5
+    correct <- masc_hat == (oof$y == "Masculine")
+    known_r <- !is.na(oof$sex)
+    by_cell <- lapply(split(seq_len(nrow(oof)), oof$cell), function(i) {
+
+      tibble(cell = oof$cell[i[1]], n = length(i), acc = mean(correct[i]),
+             se = se_cluster(x = correct[i], g = oof$singer[i]))
+
+    })
+
+    # Overall, and the gender classifier scored against the singer's sex on
+    # the known-singer arias (the referee's quantity, no independence
+    # assumption).
+    vs_sex <- masc_hat[known_r] == (oof$sex[known_r] == "Male")
+    e9[[length(e9) + 1]] <-
+      mutate(bind_rows(unname(by_cell),
+                       tibble(cell = "All arias", n = nrow(oof),
+                              acc = mean(correct),
+                              se = se_cluster(x = correct, g = oof$singer)),
+                       tibble(cell = "Known singers, scored against Sex",
+                              n = sum(known_r), acc = mean(vs_sex),
+                              se = se_cluster(x = vs_sex,
+                                              g = oof$singer[known_r]))),
+             scheme = "character", seed = s,
+             rule = ifelse(r == "p_1se", "lambda.1se", "lambda.min"),
+             n_null_1se = sum(cv$folds$null_1se), .before = 1)
+
+  }
+
+}
+e9 <- bind_rows(e9)
+e9_summary <-
+  arrange(select(summarise(group_by(e9, rule, cell),
+                           n = n[1], acc_min = min(acc), acc_max = max(acc),
+                           acc = mean(acc), se = mean(se),
+                           n_null_1se = sum(n_null_1se), .groups = "drop"),
+                 rule, cell, n, acc, se, acc_min, acc_max, n_null_1se),
+          desc(rule), cell)
+kable(e9_summary, digits = 3)
+write.csv(e9_summary, "results/case_studies/e9_cells_case_study_2.csv",
+          row.names = FALSE)
+timings["E9"] <- mins_since(t0)
+```
+
+```{asis, echo = cs2}
+# Per-feature contrasts of gender and sex
+
+For each feature, on the known-singer arias, with the settings of `revision/E3_contrasts.R`: `lm(z ~ Gender + Sex)` and `lm(z ~ Gender * Sex)` with singer-clustered SEs (`sandwich::vcovCL`, HC1; t with G - 1 df), the four simple effects and the interaction; the Sex effect within aria texts set for both singer sexes, and within text x character cells (text, character, and affect held fixed); the Gender effect within singers who sang both genders (singer fixed effects, singer-clustered SEs; the HC1 version, which ignores the dependence among a singer's arias, in the CSV as `gender_within_singer`); the Sex effect within the dual-sex text x character cells of feminine roles and of masculine roles separately, and within feminine roles without the Rome productions (Gender x Sex model on the known-singer arias outside Rome). The additive model is also fitted with conventional OLS SEs (`_iid`), only to show what clustering changes. Features: the 33 columns retained by the Case study 1 recipe on all 1,899 arias plus `AverageDuration`, which the 0.8 correlation filter removes and is forced in. Raw values, standardized on the known-singer arias (estimates in SD units); arias with NA in a feature dropped for that feature only. Holm across the 35 features, separately per contrast.
+```
+
+```{r, contrasts}
+#| eval: !expr cs2
+#| include: !expr cs2
+t0 <- Sys.time()
+
+# Feature set: the Case study 1 recipe on all arias, plus forced features
+prep_cs1 <- prep(preprocess_recipe(data = data_cs1[, c(feats, "y")]))
+baked_cols <- setdiff(colnames(bake(prep_cs1, new_data = NULL)), "y")
+stopifnot(length(baked_cols) == 33)
+forced <- setdiff(c("PartSop_AverageDuration", "PartSop_VoicePresence"),
+                  baked_cols)
+feats_e3 <- c(baked_cols, forced)
+message("Forced in: ", paste(forced, collapse = ", "))
+
+# Standardized raw features on the known-singer arias
+Z <- scale(as.matrix(known[feats_e3]))
+n_na <- colSums(is.na(Z))
+n_na[n_na > 0]
+
+# Text x character cells: some aria texts were set for more than one character
+# (reassigned between settings), so text fixed effects alone do not hold the
+# character (nor its gender) fixed.
+known$text_char <- paste(known$text_id, known$Character, sep = "|")
+dual_text <- ungroup(filter(group_by(known, text_id), n_distinct(Sex) == 2))
+dual_text <- unique(pull(dual_text, text_id))
+dual_tc <- ungroup(filter(group_by(known, text_char), n_distinct(Sex) == 2))
+dual_tc <- unique(pull(dual_tc, text_char))
+dual_singer <- ungroup(filter(group_by(known, singer_id),
+                              n_distinct(Gender) == 2))
+dual_singer <- unique(pull(dual_singer, singer_id))
+ind_text <- which(known$text_id %in% dual_text)
+ind_tc <- which(known$text_char %in% dual_tc)
+ind_singer <- which(known$singer_id %in% dual_singer)
+
+# Within-cell designs by gender (the gender is constant within a text x
+# character cell), and the arias outside Rome (unknown cities kept)
+ind_tc_fem <- ind_tc[known$Gender[ind_tc] == "Feminine"]
+ind_tc_masc <- ind_tc[known$Gender[ind_tc] == "Masculine"]
+ind_norome <- which(!(known$City %in% "Rome"))
+stopifnot(length(ind_tc_fem) == 681, length(ind_tc_masc) == 379,
+          length(ind_norome) == 1420)
+stopifnot(length(dual_text) == 84, length(ind_text) == 1082,
+          sum(known$cross[ind_text]) == 184, length(dual_singer) == 24,
+          length(ind_singer) == 218)
+kable(tibble(design = c("Dual-sex texts", "Dual-sex text x character cells",
+                        "Dual-gender singers"),
+             groups = c(length(dual_text), length(dual_tc),
+                        length(dual_singer)),
+             arias = c(length(ind_text), length(ind_tc), length(ind_singer)),
+             cross_cast = c(sum(known$cross[ind_text]),
+                            sum(known$cross[ind_tc]),
+                            sum(known$cross[ind_singer]))))
+
+# Contrast definitions. In the interaction model the main effects are simple
+# effects at the reference cell: Gender among female singers, Sex within
+# feminine roles; the other two simple effects add the interaction.
+gm <- "GenderMasculine"
+sm <- "SexMale"
+gs <- "GenderMasculine:SexMale"
+con_add <- list(gender_add = c(GenderMasculine = 1),
+                sex_add = c(SexMale = 1))
+con_int <- list(gender_int = setNames(1, gm),
+                gender_int_male = setNames(c(1, 1), c(gm, gs)),
+                sex_int = setNames(1, sm),
+                sex_int_masc = setNames(c(1, 1), c(sm, gs)),
+                interaction = setNames(1, gs))
+
+# Fits per feature, Holm per contrast
+long <- lapply(feats_e3, function(f) {
+
+  d <- known
+  d$z <- Z[, f]
+  mutate(bind_rows(fit_contrasts(d = d, rhs = "Gender + Sex",
+                                 contrasts = con_add),
+                   fit_contrasts(d = d, rhs = "Gender + Sex",
+                                 contrasts =
+                                   list(gender_add_iid = c(GenderMasculine = 1),
+                                        sex_add_iid = c(SexMale = 1)),
+                                 se_type = "iid"),
+                   fit_contrasts(d = d, rhs = "Gender * Sex",
+                                 contrasts = con_int),
+                   fit_contrasts(d = d[ind_text, ],
+                                 rhs = "Sex + factor(text_id)",
+                                 contrasts =
+                                   list(sex_within_text = c(SexMale = 1))),
+                   fit_contrasts(d = d[ind_tc, ],
+                                 rhs = "Sex + factor(text_char)",
+                                 contrasts =
+                                   list(sex_within_textchar = c(SexMale = 1))),
+                   fit_contrasts(d = d[ind_singer, ],
+                                 rhs = "Gender + factor(singer_id)",
+                                 contrasts =
+                                   list(gender_within_singer =
+                                          c(GenderMasculine = 1)),
+                                 se_type = "HC1"),
+                   fit_contrasts(d = d[ind_singer, ],
+                                 rhs = "Gender + factor(singer_id)",
+                                 contrasts =
+                                   list(gender_within_singer_cl =
+                                          c(GenderMasculine = 1))),
+                   fit_contrasts(d = d[ind_tc_fem, ],
+                                 rhs = "Sex + factor(text_char)",
+                                 contrasts =
+                                   list(sex_within_textchar_fem =
+                                          c(SexMale = 1))),
+                   fit_contrasts(d = d[ind_tc_masc, ],
+                                 rhs = "Sex + factor(text_char)",
+                                 contrasts =
+                                   list(sex_within_textchar_masc =
+                                          c(SexMale = 1))),
+                   fit_contrasts(d = d[ind_norome, ], rhs = "Gender * Sex",
+                                 contrasts =
+                                   list(sex_int_norome = setNames(1, sm)))),
+         feature = sub("^PartSop_", "", f), .before = 1)
+
+})
+long <- ungroup(mutate(group_by(bind_rows(long), contrast),
+                       p_holm = p.adjust(p, method = "holm"),
+                       n_holm_family = n()))
+stopifnot(all(long$n_holm_family == length(feats_e3)))
+
+# Wide table: estimate and Holm p per contrast, sorted by |gender_add|
+ord <- unique(long$contrast)
+wide <- tidyr::pivot_wider(select(long, feature, contrast, estimate, p_holm),
+                           names_from = contrast,
+                           values_from = c(estimate, p_holm),
+                           names_glue = "{contrast}_{.value}")
+wide <- select(wide, feature, all_of(c(rbind(paste0(ord, "_estimate"),
+                                             paste0(ord, "_p_holm")))))
+wide <- left_join(wide, select(filter(long, contrast == "gender_add"),
+                               feature, n_known = n),
+                  by = "feature")
+wide <- arrange(wide, desc(abs(gender_add_estimate)))
+write.csv(long, "results/case_studies/feature_contrasts_long_case_study_2.csv",
+          row.names = FALSE)
+write.csv(wide, "results/case_studies/feature_contrasts_case_study_2.csv",
+          row.names = FALSE)
+
+# Features with Holm p < 0.05 and unadjusted p < 0.05, per contrast
+n_sig <-
+  arrange(summarise(group_by(long, contrast),
+                    holm_0.05 = sum(p_holm < 0.05), raw_0.05 = sum(p < 0.05),
+                    holm_features = paste(feature[p_holm < 0.05],
+                                          collapse = ", "),
+                    max_abs_est = max(abs(estimate)), .groups = "drop"),
+          match(contrast, ord))
+kable(n_sig, digits = 3)
+
+# Compact table for the paper: the Case study 1 headline slopes (the
+# composer-clustered Bonferroni-significant ones of E5_ci_long.csv, which the
+# Case study 1 pass checks against its own), the forced AverageDuration,
+# VoicePresence, and every feature with Holm p < 0.05 in a displayed
+# contrast; estimate in SD (Holm p).
+cols_key <- c("gender_add", "sex_add", "interaction", "sex_int",
+              "sex_int_masc", "sex_within_textchar", "gender_within_singer_cl")
+head_cs1 <- filter(read.csv("revision/results/E5_ci_long.csv"),
+                   case_study == 1, method == "cluster_composer",
+                   lambda_rule == "lambda_1se", sig)
+head_cs1 <- sub("^PartSop_", "",
+                head_cs1$term[order(abs(head_cs1$estimate),
+                                    decreasing = TRUE)])
+key <- union(c(head_cs1, "AverageDuration", "VoicePresence"),
+             long$feature[long$contrast %in% cols_key & long$p_holm < 0.05])
+stopifnot(all(key %in% long$feature))
+key_tab <-
+  arrange(select(filter(wide, feature %in% key),
+                 feature, all_of(c(rbind(paste0(cols_key, "_estimate"),
+                                         paste0(cols_key, "_p_holm"))))),
+          match(feature, key))
+write.csv(key_tab,
+          "results/case_studies/feature_contrasts_key_case_study_2.csv",
+          row.names = FALSE)
+fmt_p <- function(p) ifelse(p < 0.001, "<0.001", sprintf("%.3f", p))
+key_txt <- key_tab["feature"]
+for (con in cols_key) {
+
+  key_txt[[con]] <- sprintf("%+.2f (%s)", key_tab[[paste0(con, "_estimate")]],
+                            fmt_p(key_tab[[paste0(con, "_p_holm")]]))
+
+}
+kable(key_txt, col.names = c("Feature", "Gender (add.)", "Sex (add.)",
+                             "Gender x Sex", "Sex in fem.", "Sex in masc.",
+                             "Sex in text x char.", "Gender in singer"))
+timings["Feature contrasts"] <- mins_since(t0)
+```
+
+```{asis, echo = cs2}
+# Headline numbers
+```
+
+```{r, headline-cs2}
+#| eval: !expr cs2
+#| include: !expr cs2
+get_ab <- function(sb, ru, col = "auc") {
+
+  summary_ab[[col]][summary_ab$subset == sb & summary_ab$rule == ru]
+
+}
+get_p5 <- function(sb) {
+
+  perm_tab$p_value[perm_tab$subset == sb &
+                     perm_tab$statistic == "lambda.min, mean of 5 assignments"]
+
+}
+get_pw <- function(sb, col) {
+
+  power[[col]][power$subset == sb & power$rule == "lambda.min"]
+
+}
+get_e9 <- function(ce) {
+
+  e9_summary$acc[e9_summary$rule == "lambda.min" & e9_summary$cell == ce]
+
+}
+headline <-
+  tribble(~quantity, ~value,
+          "(a) Sex AUC in masculine roles, singer folds, lambda.min",
+          get_ab("Sex in masculine roles", "lambda.min"),
+          "(a) Sex AUC in feminine roles, singer folds, lambda.min",
+          get_ab("Sex in feminine roles", "lambda.min"),
+          "(d') permutation p, masculine roles",
+          get_p5("Sex in masculine roles"),
+          "(d') permutation p, feminine roles",
+          get_p5("Sex in feminine roles"),
+          "(b) Gender AUC in female singers, singer folds, lambda.min",
+          get_ab("Gender in female singers", "lambda.min"),
+          "(b) Gender AUC in male singers, singer folds, lambda.min",
+          get_ab("Gender in male singers", "lambda.min"),
+          "(a) folds at the null model, lambda.min (of 100)",
+          sum(summary_ab$n_null_min[summary_ab$analysis == "a" &
+                                      summary_ab$rule == "lambda.min"]),
+          "(a) folds at the null model, lambda.1se (of 100)",
+          sum(summary_ab$n_null_1se[summary_ab$analysis == "a" &
+                                      summary_ab$rule == "lambda.1se"]),
+          "(g) upper 95% AUC bound, masculine roles (perm. sd of (d))",
+          get_pw("Sex in masculine roles", "auc_upper95_perm"),
+          "(g) upper 95% AUC bound, feminine roles (perm. sd of (d))",
+          get_pw("Sex in feminine roles", "auc_upper95_perm"),
+          "(g) upper 95% AUC bound, masculine roles (perm. sd of (d'))",
+          get_pw("Sex in masculine roles", "auc_upper95_perm5"),
+          "(g) upper 95% AUC bound, feminine roles (perm. sd of (d'))",
+          get_pw("Sex in feminine roles", "auc_upper95_perm5"),
+          "(c) deviance change, Sex ~ Gender + features, lambda.min",
+          -gain$gain_min[gain$model == "Sex ~ Gender"],
+          "(c) deviance change, Gender ~ Sex + features, lambda.min",
+          -gain$gain_min[gain$model == "Gender ~ Sex"],
+          "Marginal sex AUC, random folds, lambda.min",
+          sex_summary$auc[sex_summary$scheme == "random" &
+                            sex_summary$rule == "lambda_min"],
+          "Marginal sex AUC, singer folds, lambda.min",
+          sex_summary$auc[sex_summary$scheme == "singer" &
+                            sex_summary$rule == "lambda_min"],
+          "E9 expected sex accuracy of a gender-only signal", exp_sex,
+          "E9 observed held-out sex accuracy", acc_sex,
+          "E9 CS1 gender accuracy, Masculine / Female cell (lambda.min)",
+          get_e9("Masculine / Female"),
+          "E9 CS1 gender accuracy, Feminine / Male cell (lambda.min)",
+          get_e9("Feminine / Male"),
+          "Contrasts: features with Holm p < 0.05, additive Gender",
+          n_sig$holm_0.05[n_sig$contrast == "gender_add"],
+          "Contrasts: features with Holm p < 0.05, additive Sex",
+          n_sig$holm_0.05[n_sig$contrast == "sex_add"])
+kable(headline, digits = 3)
+write.csv(headline, "results/case_studies/headline_case_study_2.csv",
+          row.names = FALSE)
+```
+
+```{asis, echo = cs2}
+# Checks against the revision analyses
+
+Every number of this report that the paper quotes is checked against the phase-1 outputs in `revision/results/` (not modified here), with tolerance 1e-6 on real values and exact agreement on counts. The Case study 1 random-split accuracy that enters the E9 arithmetic is checked against `E0_fidelity.csv`. The table is exported before the assertion, so that a failed check is still recorded.
+```
+
+```{r, checks-cs2}
+#| eval: !expr cs2
+#| include: !expr cs2
+rr <- function(f) read.csv(file.path("revision/results", f))
+checks <- list()
+
+# (a) and (b) vs E2_summary.csv (singer folds)
+e2 <- filter(rr("E2_summary.csv"), analysis %in% c("a", "b"),
+             scheme == "singer")
+chk <- inner_join(summary_ab, e2, by = c("analysis", "subset", "scheme",
+                                         "rule"),
+                  suffix = c("", "_e2"))
+stopifnot(nrow(chk) == nrow(summary_ab), nrow(chk) == nrow(e2))
+for (col in c("auc", "auc_sd", "auc_se_fold", "bal_acc", "acc", "acc_mc")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E2_summary.csv: ", col, " (", nrow(chk),
+                               " rows)"),
+                x = chk[[col]], ref = chk[[paste0(col, "_e2")]])
+
+}
+for (col in c("n_null_1se", "n_null_min", "n_one_class", "n_folds", "n",
+              "n_minority", "n_singers_minority")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E2_summary.csv: ", col, " (", nrow(chk),
+                               " rows)"),
+                x = chk[[col]], ref = chk[[paste0(col, "_e2")]], tol = 0)
+
+}
+
+# (d) draws vs E2_permutation.csv, (d') draws vs E2_permutation_5rep.csv
+draws <- function(pl) {
+
+  bind_rows(lapply(names(pl), function(sb) {
+
+    bind_rows(tibble(subset = sb, b = 0L, !!!as.list(pl[[sb]]$obs)),
+              tibble(subset = sb, b = seq_len(nrow(pl[[sb]]$null)),
+                     as_tibble(pl[[sb]]$null)))
+
+  }))
+
+}
+for (tst in c("d", "d5")) {
+
+  mine <- draws(pl = if (tst == "d") perm_d else perm_d5)
+  ref <- rr(ifelse(tst == "d", "E2_permutation.csv",
+                   "E2_permutation_5rep.csv"))
+  if (tst == "d") {
+
+    ref$n_one_class <- n_folds - ref$n_folds_auc
+
+  }
+  ref <- ref[match(paste(mine$subset, mine$b), paste(ref$subset, ref$b)), ]
+  cols <- if (tst == "d") {
+
+    c("auc_min", "auc_1se", "auc_end", "n_null_min", "n_null_1se",
+      "n_one_class")
+
+  } else {
+
+    c("auc_min", "auc_end", "auc_min_seed1", "auc_end_seed1", "n_null_min",
+      "n_one_class")
+
+  }
+  for (col in cols) {
+
+    checks[[length(checks) + 1]] <-
+      check_agree(check = paste0(ifelse(tst == "d", "E2_permutation.csv",
+                                        "E2_permutation_5rep.csv"), ": ", col,
+                                 " (observed + ", B_perm, " draws x 2 strata)"),
+                  x = mine[[col]], ref = ref[[col]],
+                  tol = ifelse(grepl("^n_", col), 0, 1e-6))
+
+  }
+
+}
+
+# (d') p-values vs those of the E2_permutation_5rep.csv draws (b = 0 is the
+# observed statistic)
+e2_d5 <- rr("E2_permutation_5rep.csv")
+p5_e2 <- sapply(strata_a, function(sb) {
+
+  r <- e2_d5[e2_d5$subset == sb, ]
+  (1 + sum(r$auc_min[r$b > 0] >= r$auc_min[r$b == 0])) / (sum(r$b > 0) + 1)
+
+})
+checks[[length(checks) + 1]] <-
+  check_agree(check = paste0("E2_permutation_5rep.csv: (d') p-values ",
+                             "(masc., fem.)"),
+              x = sapply(strata_a, get_p5), ref = p5_e2)
+
+# (g) vs E2_power.csv
+e2_pw <- rr("E2_power.csv")
+e2_pw <- e2_pw[match(paste(power$subset, power$rule),
+                     paste(e2_pw$subset, e2_pw$rule)), ]
+for (col in c("auc", "auc_se_fold", "auc_sd", "n_minority",
+              "n_singers_minority", "auc_upper95", "perm_sd", "perm_q95",
+              "auc_upper95_perm")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E2_power.csv: ", col),
+                x = power[[col]], ref = e2_pw[[col]])
+
+}
+
+# (c) vs E2_pooled.csv (per model, seed, fold, rule)
+e2_pool <- rr("E2_pooled.csv")
+e2_pool <- e2_pool[match(paste(pooled_fold$model, pooled_fold$seed,
+                               pooled_fold$fold, pooled_fold$rule),
+                         paste(e2_pool$model, e2_pool$seed, e2_pool$fold,
+                               e2_pool$rule)), ]
+for (col in c("dev", "auc", "auc_in_fem", "auc_in_masc", "lambda_min",
+              "lambda_1se", "features_null")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E2_pooled.csv: ", col, " (", nrow(pooled_fold),
+                               " fold rows)"),
+                x = pooled_fold[[col]], ref = e2_pool[[col]])
+
+}
+
+# E9 cells vs E2_E9_cells.csv (character folds, per seed)
+e2_e9 <- filter(rr("E2_E9_cells.csv"), scheme == "character")
+e2_e9 <- e2_e9[match(paste(e9$seed, e9$rule, e9$cell),
+                     paste(e2_e9$seed, e2_e9$rule, e2_e9$cell)), ]
+for (col in c("n", "acc", "se", "n_null_1se")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E2_E9_cells.csv (character folds): ", col),
+                x = e9[[col]], ref = e2_e9[[col]])
+
+}
+
+# E9 input: Case study 1 random-split accuracy and test size vs
+# E0_fidelity.csv
+e0 <- rr("E0_fidelity.csv")
+checks[[length(checks) + 1]] <-
+  check_agree(check = "E0_fidelity.csv: random-split ridge test accuracy",
+              x = acc_cs1, ref = e0$acc)
+checks[[length(checks) + 1]] <-
+  check_agree(check = "E0_fidelity.csv: random-split test size",
+              x = split_cs1["n_test"], ref = e0$n_test, tol = 0)
+
+# Marginal sex classifier vs E1_metrics.csv (Sex ridge rows)
+e1_sex <- filter(rr("E1_metrics.csv"), target == "Sex", model == "ridge",
+                 scheme %in% c("random", "singer"))
+chk <- inner_join(sex_summary, e1_sex, by = c("scheme", "model", "rule"),
+                  suffix = c("", "_e1"))
+stopifnot(nrow(chk) == nrow(sex_summary), nrow(chk) == nrow(e1_sex))
+for (col in c("auc", "auc_sd", "acc", "bal_acc", "macro_f1", "acc_mc")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E1_metrics.csv (Sex): ", col),
+                x = chk[[col]], ref = chk[[paste0(col, "_e1")]])
+
+}
+for (col in c("n_prior", "n_null_1se", "n_folds")) {
+
+  checks[[length(checks) + 1]] <-
+    check_agree(check = paste0("E1_metrics.csv (Sex): ", col),
+                x = chk[[col]], ref = chk[[paste0(col, "_e1")]], tol = 0)
+
+}
+
+# Feature contrasts vs E3_feature_contrasts.csv (all estimates and Holm p)
+e3 <- rr("E3_feature_contrasts.csv")
+e3 <- e3[match(wide$feature, e3$feature), ]
+num_e3 <- setdiff(colnames(wide), "feature")
+stopifnot(identical(sort(num_e3), sort(setdiff(colnames(e3), "feature"))))
+checks[[length(checks) + 1]] <-
+  check_agree(check = paste0("E3_feature_contrasts.csv: ", length(num_e3),
+                             " columns x ", nrow(wide), " features"),
+              x = unlist(wide[num_e3]), ref = unlist(e3[num_e3]))
+
+# Export, then assert
+checks <- bind_rows(checks)
+write.csv(checks, "results/case_studies/checks_case_study_2.csv",
+          row.names = FALSE)
+kable(checks, digits = 12)
+stopifnot(all(checks$pass))
+```
+
+# Run time
+
+```{r, run-time}
+timings["Total"] <- mins_since(t_start)
+kable(tibble(step = names(timings), minutes = unname(timings)), digits = 1)
 ```

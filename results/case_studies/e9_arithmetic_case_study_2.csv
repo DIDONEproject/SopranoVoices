@@ -1,0 +1,10 @@
+"quantity","value"
+"CS1 held-out accuracy (gender)",0.61578947368421
+"Coincidence rate",0.878018575851393
+"Expected sex accuracy, gender-only signal",0.587541143881375
+"Observed held-out accuracy (sex)",0.608247422680412
+"Sex test size",485
+"Binomial SE of the sex accuracy",0.0221653809892372
+"z (observed - expected) / SE",0.934172022988975
+"Expected CS1 accuracy, sex-only signal at the sex accuracy",0.581839073122467
+"Sex accuracy a sex-only signal needs to give CS1 accuracy",0.653153153153153

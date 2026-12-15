@@ -1,0 +1,7 @@
+"check","n","max_abs_diff","tol","pass"
+"E5_ci_long.csv (case study 2, model): identical terms",1,0,0,TRUE
+"E5_ci_long.csv (case study 2, model): estimate",34,3.7470027081099e-16,1e-06,TRUE
+"E5_ci_long.csv (case study 2, model): std_error",34,5.55111512312578e-17,1e-06,TRUE
+"E5_ci_long.csv (case study 2, model): ci_low",34,4.16333634234434e-16,1e-06,TRUE
+"E5_ci_long.csv (case study 2, model): ci_up",34,4.9960036108132e-16,1e-06,TRUE
+"E5_ci_long.csv (case study 2, model): Bonferroni-significant slopes",34,0,0,TRUE

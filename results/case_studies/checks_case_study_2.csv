@@ -1,0 +1,59 @@
+"check","n","max_abs_diff","tol","pass"
+"E2_summary.csv: auc (8 rows)",8,4.44089209850063e-16,1e-06,TRUE
+"E2_summary.csv: auc_sd (8 rows)",8,3.64291929955129e-17,1e-06,TRUE
+"E2_summary.csv: auc_se_fold (8 rows)",8,4.85722573273506e-17,1e-06,TRUE
+"E2_summary.csv: bal_acc (8 rows)",8,2.22044604925031e-16,1e-06,TRUE
+"E2_summary.csv: acc (8 rows)",8,4.44089209850063e-16,1e-06,TRUE
+"E2_summary.csv: acc_mc (8 rows)",8,3.33066907387547e-16,1e-06,TRUE
+"E2_summary.csv: n_null_1se (8 rows)",8,0,0,TRUE
+"E2_summary.csv: n_null_min (8 rows)",8,0,0,TRUE
+"E2_summary.csv: n_one_class (8 rows)",8,0,0,TRUE
+"E2_summary.csv: n_folds (8 rows)",8,0,0,TRUE
+"E2_summary.csv: n (8 rows)",8,0,0,TRUE
+"E2_summary.csv: n_minority (8 rows)",8,0,0,TRUE
+"E2_summary.csv: n_singers_minority (8 rows)",8,0,0,TRUE
+"E2_permutation.csv: auc_min (observed + 500 draws x 2 strata)",1002,6.66133814775094e-16,1e-06,TRUE
+"E2_permutation.csv: auc_1se (observed + 500 draws x 2 strata)",1002,0,1e-06,TRUE
+"E2_permutation.csv: auc_end (observed + 500 draws x 2 strata)",1002,6.66133814775094e-16,1e-06,TRUE
+"E2_permutation.csv: n_null_min (observed + 500 draws x 2 strata)",1002,0,0,TRUE
+"E2_permutation.csv: n_null_1se (observed + 500 draws x 2 strata)",1002,0,0,TRUE
+"E2_permutation.csv: n_one_class (observed + 500 draws x 2 strata)",1002,0,0,TRUE
+"E2_permutation_5rep.csv: auc_min (observed + 500 draws x 2 strata)",1002,5.55111512312578e-16,1e-06,TRUE
+"E2_permutation_5rep.csv: auc_end (observed + 500 draws x 2 strata)",1002,5.55111512312578e-16,1e-06,TRUE
+"E2_permutation_5rep.csv: auc_min_seed1 (observed + 500 draws x 2 strata)",1002,5.55111512312578e-16,1e-06,TRUE
+"E2_permutation_5rep.csv: auc_end_seed1 (observed + 500 draws x 2 strata)",1002,5.55111512312578e-16,1e-06,TRUE
+"E2_permutation_5rep.csv: n_null_min (observed + 500 draws x 2 strata)",1002,0,0,TRUE
+"E2_permutation_5rep.csv: n_one_class (observed + 500 draws x 2 strata)",1002,0,0,TRUE
+"E2_permutation_5rep.csv: (d') p-values (masc., fem.)",2,0,1e-06,TRUE
+"E2_power.csv: auc",4,3.33066907387547e-16,1e-06,TRUE
+"E2_power.csv: auc_se_fold",4,4.85722573273506e-17,1e-06,TRUE
+"E2_power.csv: auc_sd",4,3.64291929955129e-17,1e-06,TRUE
+"E2_power.csv: n_minority",4,0,1e-06,TRUE
+"E2_power.csv: n_singers_minority",4,0,1e-06,TRUE
+"E2_power.csv: auc_upper95",4,2.22044604925031e-16,1e-06,TRUE
+"E2_power.csv: perm_sd",4,6.2450045135165e-17,1e-06,TRUE
+"E2_power.csv: perm_q95",4,5.55111512312578e-16,1e-06,TRUE
+"E2_power.csv: auc_upper95_perm",4,3.33066907387547e-16,1e-06,TRUE
+"E2_pooled.csv: dev (300 fold rows)",300,4.66293670342566e-15,1e-06,TRUE
+"E2_pooled.csv: auc (300 fold rows)",300,5.55111512312578e-16,1e-06,TRUE
+"E2_pooled.csv: auc_in_fem (300 fold rows)",300,4.9960036108132e-16,1e-06,TRUE
+"E2_pooled.csv: auc_in_masc (300 fold rows)",300,5.55111512312578e-16,1e-06,TRUE
+"E2_pooled.csv: lambda_min (300 fold rows)",300,5.6843418860808e-14,1e-06,TRUE
+"E2_pooled.csv: lambda_1se (300 fold rows)",300,4.9737991503207e-13,1e-06,TRUE
+"E2_pooled.csv: features_null (300 fold rows)",300,0,1e-06,TRUE
+"E2_E9_cells.csv (character folds): n",80,0,1e-06,TRUE
+"E2_E9_cells.csv (character folds): acc",80,5.55111512312578e-16,1e-06,TRUE
+"E2_E9_cells.csv (character folds): se",80,5.20417042793042e-17,1e-06,TRUE
+"E2_E9_cells.csv (character folds): n_null_1se",80,0,1e-06,TRUE
+"E0_fidelity.csv: random-split ridge test accuracy",1,5.55111512312578e-16,1e-06,TRUE
+"E0_fidelity.csv: random-split test size",1,0,0,TRUE
+"E1_metrics.csv (Sex): auc",4,3.33066907387547e-16,1e-06,TRUE
+"E1_metrics.csv (Sex): auc_sd",4,2.16840434497101e-18,1e-06,TRUE
+"E1_metrics.csv (Sex): acc",4,4.44089209850063e-16,1e-06,TRUE
+"E1_metrics.csv (Sex): bal_acc",4,5.55111512312578e-16,1e-06,TRUE
+"E1_metrics.csv (Sex): macro_f1",4,2.22044604925031e-16,1e-06,TRUE
+"E1_metrics.csv (Sex): acc_mc",4,4.44089209850063e-16,1e-06,TRUE
+"E1_metrics.csv (Sex): n_prior",4,0,0,TRUE
+"E1_metrics.csv (Sex): n_null_1se",4,0,0,TRUE
+"E1_metrics.csv (Sex): n_folds",4,0,0,TRUE
+"E3_feature_contrasts.csv: 33 columns x 34 features",1122,4.9960036108132e-16,1e-06,TRUE

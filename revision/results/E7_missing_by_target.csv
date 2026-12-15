@@ -1,0 +1,2 @@
+"feature","n_na","n_obs","n_obs_fem","n_obs_masc","n_obs_female","n_obs_male","n_obs_FemFemale","n_obs_FemMale","n_obs_MascFemale","n_obs_MascMale","pct_na_fem","pct_na_masc","pct_na_female","pct_na_male","pct_na_FemFemale","pct_na_FemMale","pct_na_MascFemale","pct_na_MascMale","p_gender","p_sex"
+"DynMean = DynMean_weighted",1854,45,20,25,8,29,7,9,1,20,97.7851605758583,97.4899598393574,98.9130434782609,96.7007963594994,98.936170212766,92.436974789916,98.7179487179487,97.3684210526316,0.786146015295773,0.00523192216289419

@@ -1,0 +1,4 @@
+"feature","n_na","pct_na","recipe","in_final_cs1","pct_na_cs1","pct_na_cs2"
+"DynMean",1854,97.6303317535545,"removed (> 5% missing)",FALSE,97.6303317535545,97.7089783281734
+"DynMean_weighted",1854,97.6303317535545,"removed (> 5% missing)",FALSE,97.6303317535545,97.7089783281734
+"Spe_avg_abs_step_2.0",1,0.0526592943654555,"kNN-imputed",TRUE,0.0526592943654555,0.0619195046439629

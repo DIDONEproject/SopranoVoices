@@ -1,0 +1,17 @@
+"contrast","holm_0.05","raw_0.05","holm_features","max_abs_est"
+"gender_add",3,11,"IntervalsDiminishedDesc_Per, LargestSemitonesDesc, AverageDuration",0.346538454686448
+"sex_add",0,4,"",0.19728022739813
+"gender_add_iid",7,14,"Ambitus, DescendingIntervallicStd, HighestNoteIndex, IntervalsDiminishedDesc_Per, IntervalsMinorAll_Per, LargestSemitonesDesc, AverageDuration",0.346538454686448
+"sex_add_iid",0,5,"",0.19728022739813
+"gender_int",0,6,"",0.457196436990907
+"gender_int_male",6,11,"Ambitus, LargestSemitonesAsc, LargestSemitonesDesc, Spe_avg_abs_step_0.25, SyllabicRatio, AverageDuration",0.443287412272979
+"sex_int",1,7,"SyllabicRatio",0.380394617687268
+"sex_int_masc",0,4,"",0.393411165343513
+"interaction",1,9,"SyllabicRatio",0.568068306934605
+"sex_within_text",0,4,"",0.198590457105441
+"sex_within_textchar",0,5,"",0.207194109933696
+"gender_within_singer",0,1,"",0.314367695515124
+"gender_within_singer_cl",0,0,"",0.314367695515124
+"sex_within_textchar_fem",1,6,"SyllabicRatio",0.365749190229594
+"sex_within_textchar_masc",0,1,"",0.352799760860921
+"sex_int_norome",3,12,"IntervallicKurtosis, LargestSemitonesAll, VoicePresence",0.544689565835272

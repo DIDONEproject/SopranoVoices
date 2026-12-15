@@ -1,0 +1,7 @@
+"model","rule","dev","auc","auc_in_fem","auc_in_masc","n_na_fem","n_na_masc","n_features_null"
+"Gender ~ Sex","+ features, lambda.1se",0.74893784179791,0.873338179754764,0.5,0.5,0,1,50
+"Gender ~ Sex","baseline (glm, no features)",0.748937845319695,0.873338179754764,0.5,0.5,0,1,NA
+"Gender ~ Sex","+ features, lambda.min",0.727013228153473,0.902087103711285,0.571961002753649,0.670263971786385,0,1,0
+"Sex ~ Gender","+ features, lambda.1se",0.744231162890108,0.878101182329405,0.5,0.5,1,0,50
+"Sex ~ Gender","baseline (glm, no features)",0.744231200796401,0.878101182329405,0.5,0.5,1,0,NA
+"Sex ~ Gender","+ features, lambda.min",0.745346865272074,0.879563651937608,0.524366862995039,0.519547991757595,1,0,9

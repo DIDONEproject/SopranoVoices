@@ -1,0 +1,5 @@
+"subset","rule","auc","auc_se_fold","auc_sd","n_minority","n_singers_minority","auc_upper95","perm_sd","perm_q95","auc_upper95_perm"
+"Sex in feminine roles","lambda.1se",0.5,0,0,119,26,0.5,0,0.5,0.5
+"Sex in feminine roles","lambda.min",0.556717471173673,0.0400982372493828,0.0112775161343445,119,26,0.635308572026006,0.0459775280575006,0.595947696090685,0.646831770264554
+"Sex in masculine roles","lambda.1se",0.5,0,0,78,36,0.5,0,0.5,0.5
+"Sex in masculine roles","lambda.min",0.596933222295223,0.0387864162228841,0.0184584702213987,78,36,0.672953201181456,0.0397987621592179,0.571759000276267,0.674937362756565

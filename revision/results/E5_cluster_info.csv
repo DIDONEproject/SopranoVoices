@@ -1,0 +1,16 @@
+"case_study","clustering","G","n","coefs","rank_meat","singular"
+"1","aria",1899,1899,34,34,FALSE
+"1","composer",123,1899,34,34,FALSE
+"1","production",245,1899,34,34,FALSE
+"1","character",32,1899,34,32,TRUE
+"1","singer",611,1899,34,34,FALSE
+"2","aria",1418,1418,35,35,FALSE
+"2","composer",91,1418,35,35,FALSE
+"2","production",189,1418,35,35,FALSE
+"2","character",31,1418,35,31,TRUE
+"2","singer",289,1418,35,35,FALSE
+"3","aria",1615,1615,34,34,FALSE
+"3","composer",91,1615,34,34,FALSE
+"3","production",192,1615,34,34,FALSE
+"3","character",31,1615,34,31,TRUE
+"3","singer",327,1615,34,34,FALSE

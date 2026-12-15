@@ -1,0 +1,54 @@
+"check","n","max_abs_diff","tol","pass"
+"E0_fidelity.csv: random-split ridge test accuracy",1,5.55111512312578e-16,1e-06,TRUE
+"E0_fidelity.csv: random-split test size",1,0,0,TRUE
+"E1_metrics.csv: acc (18 rows)",18,4.44089209850063e-16,1e-06,TRUE
+"E1_metrics.csv: acc_sd (18 rows)",18,3.12250225675825e-17,1e-06,TRUE
+"E1_metrics.csv: bal_acc (18 rows)",18,4.44089209850063e-16,1e-06,TRUE
+"E1_metrics.csv: bal_acc_sd (18 rows)",18,3.29597460435593e-17,1e-06,TRUE
+"E1_metrics.csv: macro_f1 (18 rows)",18,4.44089209850063e-16,1e-06,TRUE
+"E1_metrics.csv: macro_f1_sd (18 rows)",18,5.20417042793042e-17,1e-06,TRUE
+"E1_metrics.csv: auc (18 rows)",18,5.55111512312578e-16,1e-06,TRUE
+"E1_metrics.csv: auc_sd (18 rows)",18,2.77555756156289e-17,1e-06,TRUE
+"E1_metrics.csv: acc_mc (18 rows)",18,4.44089209850063e-16,1e-06,TRUE
+"E1_metrics.csv: acc_mc_sd (18 rows)",18,2.77555756156289e-17,1e-06,TRUE
+"E1_metrics.csv: n_rep (18 rows)",18,0,0,TRUE
+"E1_metrics.csv: n_prior (18 rows)",18,0,0,TRUE
+"E1_metrics.csv: n_null_1se (18 rows)",18,0,0,TRUE
+"E1_metrics.csv: n_folds (18 rows)",18,0,0,TRUE
+"E1_metrics.csv: n_one_class (18 rows)",18,0,0,TRUE
+"E1_metrics.csv: leave-character-out ridge AUC (1se, min)",2,4.44089209850063e-16,1e-06,TRUE
+"E1_metrics.csv: leave-character-out ridge accuracy (1se, min)",2,4.44089209850063e-16,1e-06,TRUE
+"E1_permutation_summary.csv (within_fold): observed",4,4.44089209850063e-16,1e-06,TRUE
+"E1_permutation_summary.csv (within_fold): perm_mean",4,7.7715611723761e-16,1e-06,TRUE
+"E1_permutation_summary.csv (within_fold): perm_q95",4,2.22044604925031e-16,1e-06,TRUE
+"E1_permutation_summary.csv (within_fold): p_value",4,2.22044604925031e-16,1e-06,TRUE
+"E1_permutation_summary.csv (within_fold): mean_null_1se_folds",4,0,1e-06,TRUE
+"E1_bootstrap.csv: n_groups",24,0,1e-06,TRUE
+"E1_bootstrap.csv: acc_a",24,4.44089209850063e-16,1e-06,TRUE
+"E1_bootstrap.csv: acc_b",24,4.44089209850063e-16,1e-06,TRUE
+"E1_bootstrap.csv: diff_pts",24,4.9737991503207e-14,1e-06,TRUE
+"E1_bootstrap.csv: ci_low_pts",24,3.90798504668055e-14,1e-06,TRUE
+"E1_bootstrap.csv: ci_up_pts",24,4.9737991503207e-14,1e-06,TRUE
+"E1_bootstrap.csv: p_one_sided",24,4.9960036108132e-16,1e-06,TRUE
+"E1_character_probs.csv: fold",32,0,1e-06,TRUE
+"E1_character_probs.csv: n_arias",32,0,1e-06,TRUE
+"E1_character_probs.csv: mean_p_1se",32,4.44089209850063e-16,1e-06,TRUE
+"E1_character_probs.csv: mean_p_min",32,4.44089209850063e-16,1e-06,TRUE
+"E1_character_probs.csv: train_prev",32,4.44089209850063e-16,1e-06,TRUE
+"E1_character_probs.csv: shift_1se",32,5.03069808033274e-17,1e-06,TRUE
+"E1_character_probs.csv: shift_min",32,4.16333634234434e-16,1e-06,TRUE
+"E1_character_probs.csv: gender and tier",32,0,0,TRUE
+"E5_ci_long.csv (model): identical terms",1,0,0,TRUE
+"E5_ci_long.csv (model): estimate",33,4.9960036108132e-16,1e-06,TRUE
+"E5_ci_long.csv (model): std_error",33,5.20417042793042e-17,1e-06,TRUE
+"E5_ci_long.csv (model): ci_low",33,4.71844785465692e-16,1e-06,TRUE
+"E5_ci_long.csv (model): ci_up",33,4.71844785465692e-16,1e-06,TRUE
+"E5_ci_long.csv (model): Bonferroni-significant slopes",33,0,0,TRUE
+"E5_ci_long.csv (cluster_composer): identical terms",1,0,0,TRUE
+"E5_ci_long.csv (cluster_composer): estimate",33,4.9960036108132e-16,1e-06,TRUE
+"E5_ci_long.csv (cluster_composer): std_error",33,4.85722573273506e-17,1e-06,TRUE
+"E5_ci_long.csv (cluster_composer): ci_low",33,4.44089209850063e-16,1e-06,TRUE
+"E5_ci_long.csv (cluster_composer): ci_up",33,4.44089209850063e-16,1e-06,TRUE
+"E5_ci_long.csv (cluster_composer): Bonferroni-significant slopes",33,0,0,TRUE
+"E5_comparison.csv: composer-clustered significant slopes (identical set)",1,0,0,TRUE
+"E5_counts.csv: number of composer-clustered significant slopes",1,0,0,TRUE

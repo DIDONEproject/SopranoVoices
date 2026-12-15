@@ -1,0 +1,10 @@
+"feature","sample","n","pct_na","kept"
+"DynMean","cs1_full",1899,97.6303317535545,FALSE
+"DynMean_weighted","cs1_full",1899,97.6303317535545,FALSE
+"Spe_avg_abs_step_2.0","cs1_full",1899,0.0526592943654555,TRUE
+"DynMean","cs1_train_seed123",1329,98.2693754702784,FALSE
+"DynMean_weighted","cs1_train_seed123",1329,98.2693754702784,FALSE
+"Spe_avg_abs_step_2.0","cs1_train_seed123",1329,0.0752445447705041,TRUE
+"DynMean","cs2_full",1615,97.7089783281734,FALSE
+"DynMean_weighted","cs2_full",1615,97.7089783281734,FALSE
+"Spe_avg_abs_step_2.0","cs2_full",1615,0.0619195046439629,TRUE
