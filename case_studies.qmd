@@ -22,6 +22,8 @@ editor_options:
 # To reproduce all case studies, run ./case_studies.sh from the repository
 # root. Alternatively, execute the following block in R:
 
+# Numbers of the paper, rebuilt from scratch by the passes below
+unlink("results/paper_numbers", recursive = TRUE)
 for (cs in 1:3) {
   message("Rendering for case study: ", cs)
   quarto::quarto_render(
@@ -41,11 +43,21 @@ case_study <- params$case_study
 message("Running case study ", case_study)
 
 # Analysis constants, referenced throughout the report
-n_folds <- 10 # Folds for every cross-validation (glmnet and caret)
-n_tune <- 5 # Grid size for the random forest mtry tuning
-n_tree <- 5000 # Trees in the random forest
-B <- 100000 # Bootstrap replicates for model comparison
-level <- 0.95 # Confidence level for all intervals
+
+# Folds for every cross-validation (glmnet and caret)
+n_folds <- 10
+
+# Grid size for the random forest mtry tuning
+n_tune <- 5
+
+# Trees in the random forest
+n_tree <- 5000
+
+# Bootstrap replicates for model comparison
+B <- 100000
+
+# Confidence level for all intervals
+level <- 0.95
 ci_probs <- c((1 - level) / 2, 1 - (1 - level) / 2)
 ```
 
@@ -75,7 +87,7 @@ knitr::opts_chunk$set(
   fig.path = paste0("case_studies_files/case_study_", params$case_study, "/")
 )
 
-# Compute the AUC of a binary classifier.
+# Compute the AUC of a binary classifier
 auc_binary <- function(y, p_hat) {
 
   roc_auc_vec(
@@ -119,7 +131,7 @@ logistic_ridge_ci <- function(X, beta_hat, lambda, level = 0.95, m = NULL) {
   # Asymptotic covariance from Le Cessie & Van Houwelingen (1992, p. 194;
   # https://www.jstor.org/stable/2347628)
   # with the 2 * lambda ridge penalty and the intercept unpenalized.
-  # crossprod(X1 * sqrt(w_hat)) avoids the dense n x n weight matrix
+  # crossprod(X1 * sqrt(w_hat)) avoids the dense n x n weight matrix.
   XtWX <- crossprod(X1 * sqrt(w_hat))
   pen <- diag(c(0, rep(2 * lambda, p)))
   XtWX_lambda_inv <- solve(XtWX + pen)
@@ -232,8 +244,9 @@ f1 <- function(y, y_hat, average = c("macro", "weighted")) {
 # Bootstrap distribution of the accuracy of a classifier
 boot_acc <- function(true_labels, pred_labels, n_boot = 1000, seed = 123) {
 
-  set.seed(seed) # It is key to ensure the same bootstrap samples are used
-  # for different applications of the function for different models
+  # The seed is key to ensure the same bootstrap samples are used
+  # for different applications of the function for different models.
+  set.seed(seed)
   n <- length(true_labels)
   acc <- numeric(n_boot)
   for (i in seq_len(n_boot)) {
@@ -246,6 +259,79 @@ boot_acc <- function(true_labels, pred_labels, n_boot = 1000, seed = 123) {
 
 }
 
+# Numbers of the paper: every number that the manuscript quotes is a row of
+# paper_numbers.csv and a \sv<Name> macro of paper_numbers.tex.
+#
+# One row per number: its snake_case name, its value, and the string printed
+# in the paper, with big_mark as the thousands separator, and "--" for NA.
+num <- function(name, value, digits = 4, big_mark = "{,}") {
+
+  value <- as.numeric(value)
+
+  # Adding 0 turns the -0 of round() into 0; formatC() takes one digits
+  digits <- rep_len(digits, length(value))
+  tex <- mapply(function(v, d) formatC(v, format = "f", digits = d,
+                                       big.mark = big_mark),
+                round(value, digits) + 0, digits)
+  tex[is.na(value)] <- "--"
+  tibble(name = name, value = value, tex = unname(tex))
+
+}
+
+# p-values of the model comparison tables: four decimals, "$<$0.0001" below
+num_p <- function(name, value) {
+
+  out <- num(name = name, value = value, digits = 4)
+  out$tex[value < 1e-4] <- "$<$0.0001"
+  out
+
+}
+
+# Bootstrap interval of the model comparison tables, as "$(lo, up)$"
+num_ci <- function(name, lo, up) {
+
+  f <- function(x) formatC(round(x, 4) + 0, format = "f", digits = 4)
+  tibble(name = name, value = NA_real_,
+         tex = paste0("$(", f(lo), ", ", f(up), ")$"))
+
+}
+
+# Name of the macro of a number: "sv" and the CamelCase of its name, with the
+# digits spelled out, since macro names must be alphabetic.
+tex_name <- function(name) {
+
+  digit_words <- c("Zero", "One", "Two", "Three", "Four", "Five", "Six",
+                   "Seven", "Eight", "Nine")
+  for (d in 0:9) {
+
+    name <- gsub(as.character(d), paste0("_", digit_words[d + 1], "_"), name,
+                 fixed = TRUE)
+
+  }
+  out <- sapply(strsplit(name, "[^A-Za-z]+"), function(parts) {
+
+    parts <- parts[parts != ""]
+    paste0("sv", paste0(toupper(substring(parts, 1, 1)), substring(parts, 2),
+                        collapse = ""))
+
+  })
+  stopifnot(grepl("^sv[A-Za-z]+$", out))
+  unname(out)
+
+}
+
+# One \newcommand per number, written to file for \input{paper_numbers}
+write_paper_macros <- function(numbers, file) {
+
+  # A repeated name or macro would define the same macro twice
+  stopifnot(!anyDuplicated(numbers$name),
+            !anyDuplicated(tex_name(numbers$name)))
+  writeLines(sprintf("\\newcommand{\\%s}{%s}", tex_name(numbers$name),
+                     numbers$tex), con = file)
+  invisible(numbers)
+
+}
+
 ```
 
 # Read dataset
@@ -254,7 +340,7 @@ boot_acc <- function(true_labels, pred_labels, n_boot = 1000, seed = 123) {
 # Load the single-source dataset, downloaded from Zenodo on first use. The
 # empty values in Sex (arias with no singer record) become real NAs, and
 # stringsAsFactors turns Gender/Sex into factors with alphabetical levels, so
-# the second level is the masculine/male class in every case study
+# the second level is the masculine/male class in every case study.
 data_file <- "sopranovoices.csv"
 data_doi <- "10.5281/zenodo.21757127"
 data_url <- paste0("https://zenodo.org/records/21757127/files/",
@@ -296,7 +382,7 @@ meta_cols <- c("AriaId", "AriaName", "AriaOpera", "Character", "Gender",
 # Case study subsets and target y:
 # 1 = all arias, y = character gender;
 # 2 = arias whose character gender aligns with the singer's sex, y = gender;
-# 3 = arias with a known singer, y = singer's sex
+# 3 = arias with a known singer, y = singer's sex.
 df <- switch(
   as.character(case_study),
   "1" = df_all |>
@@ -461,7 +547,7 @@ combined <- df |>
 # Preprocessing recipe
 preprocess_recipe <- function(data) {
   recipe(y ~ ., data = data) |>
-    # Filter and impute all predictors BEFORE dummying.
+    # Filter and impute all predictors BEFORE dummying
     step_zv(all_predictors()) |>
     step_nzv(all_predictors()) |>
     step_filter_missing(all_predictors(), threshold = 0.05) |>
@@ -473,7 +559,7 @@ preprocess_recipe <- function(data) {
     step_lincomb(all_numeric_predictors(), max_steps = 20) |>
     # Create dummy variables. With one_hot = TRUE every
     # level surviving step_other() gets an indicator; dropping "_other" below
-    # then makes the pooled rare levels the reference
+    # then makes the pooled rare levels the reference.
     step_dummy(all_nominal_predictors(), one_hot = TRUE) |>
     # Drop the dummies for the "other" level, making it the reference
     step_rm(ends_with("_other")) |>
@@ -482,7 +568,7 @@ preprocess_recipe <- function(data) {
     step_nzv(all_predictors()) |>
     step_lincomb(all_predictors(), max_steps = 20) |>
     # Standardize LAST so the dummy indicators are standardized too and every
-    # column enters glmnet on unit-sd scale
+    # column enters glmnet on unit-sd scale.
     step_normalize(all_numeric_predictors())
 }
 ```
@@ -522,7 +608,7 @@ write.csv(all_bake, paste0("preprocessed_datasets/all_bake_cs", case_study,
 
 ```{r, log1-fit}
 # Fit by 10-fold cross-validation, with folds stratified by y and shared
-# between the lasso and ridge fits so that both models see the same partitions
+# between the lasso and ridge fits so that both models see the same partitions.
 set.seed(42)
 train_bake_no_y <- train_bake |>
   select(-y) |>
@@ -652,7 +738,9 @@ plot(rf_train)
 ```{r, rf-pred}
 # Predictions
 y_test_hat_RF <- predict(rf_train, newdata = test_train_bake_no_y)
-positive_class <- levels(train_bake$y)[2] # "Class 1" is the second factor level
+
+# "Class 1" is the second factor level
+positive_class <- levels(train_bake$y)[2]
 p_test_hat_RF <- predict(rf_train, newdata = test_train_bake_no_y,
                          type = "prob")[, positive_class]
 ```
@@ -863,7 +951,7 @@ cv0_all
 #| fig.width: 10
 #| fig.height: 10
 # Bonferroni-corrected confidence intervals for all coefficients; the family
-# is the p slopes of this case study (the intercept keeps a marginal CI)
+# is the p slopes of this case study (the intercept keeps a marginal CI).
 p_slopes <- ncol(all_bake_no_y)
 ci_df_all <- logistic_ridge_ci(X = all_bake_no_y,
                                beta_hat = coef(cv0_all, s = cv0_all$lambda.1se),
@@ -947,4 +1035,252 @@ dir.create("results/final_model", showWarnings = FALSE, recursive = TRUE)
 write.csv(glmnet_summary, paste0("results/final_model/rl_final_model_results",
                                  "_case_study_", case_study, ".csv"),
           row.names = FALSE)
+```
+
+# Numbers for the paper
+
+```{r, paper-numbers}
+# Every number that the paper quotes from this pass, in long format.
+# Names of the case-study numbers start with cs<n>_; the corpus numbers and the
+# examples of the Discussion are computed in the case_study == 1 pass, and the
+# numbers that compare the case studies in the case_study == 3 pass.
+cs <- paste0("cs", case_study, "_")
+mt <- metrics_table_combined
+models <- c(rl = "Ridge Logistic (RL)", ll = "Lasso Logistic (LL)",
+            rf = "Random Forest (RF)", mc = "Majority Class (MC)")
+ind <- match(models, mt$Model)
+p_mc <- mt$pval_better_MC[ind[1:3]]
+p_rf <- mt$pval_better_RF[ind[1:2]]
+
+# Standard deviations of the final-model recipe, which turn the standardized
+# slopes into effects per unit of each feature.
+norm_stats <- tidy(prep_all, number = length(prep_all$steps))
+sd_of <- function(feature) {
+
+  norm_stats$value[norm_stats$terms == feature &
+                     norm_stats$statistic == "sd"]
+
+}
+
+# Effects of the slopes as percent changes in the odds of the masculine/male
+# class, oriented as in the paper: increases for positive slopes, decreases
+# (with the interval flipped) for negative ones.
+odds <- slopes_df |>
+  mutate(feature = sub("^PartSop_", "", term),
+         sgn = sign(estimate),
+         odds = sgn * pct_change,
+         odds_lo = pmin(sgn * pct_low, sgn * pct_up),
+         odds_up = pmax(sgn * pct_low, sgn * pct_up),
+         sig = sign(ci_low * ci_up) > 0)
+masc <- odds$odds[odds$sig & odds$sgn > 0]
+fem <- odds |>
+  filter(sig, sgn < 0) |>
+  arrange(desc(odds))
+beta_of <- function(feature) {
+
+  slopes_df$estimate[slopes_df$term == paste0("PartSop_", feature)]
+
+}
+
+numbers <- bind_rows(
+  # Sizes of the case study and of its split; the majority class of the
+  # whole case study.
+  num(name = paste0(cs, c("n", "n_train", "n_test",
+                          paste0("n_", tolower(levels(df$y))))),
+      value = c(nrow(df), nrow(train), nrow(test), table(df$y)),
+      digits = 0),
+  num(name = paste0(cs, c("n_majority", "prop_majority")),
+      value = c(max(table(df$y)), max(table(df$y)) / nrow(df)),
+      digits = c(0, 2)),
+  # Model comparison table: metrics, bootstrap intervals, and p-values, the
+  # latter also to three decimals for the prose.
+  num(name = paste0(cs, rep(c("acc_", "auc_", "f1_"), each = 4),
+                    names(models)),
+      value = c(mt$Accuracy[ind], mt$AUC[ind], mt$Macro_F1[ind])),
+  num_ci(name = paste0(cs, "ci_rf_", c("rl", "ll")),
+         lo = mt$ci_diff_lo_RF[ind[1:2]], up = mt$ci_diff_up_RF[ind[1:2]]),
+  num_ci(name = paste0(cs, "ci_", c("rl", "ll", "rf"), "_mc"),
+         lo = mt$ci_diff_lo_MC[ind[1:3]], up = mt$ci_diff_up_MC[ind[1:3]]),
+  num_p(name = paste0(cs, "p_rf_", c("rl", "ll")), value = p_rf),
+  num_p(name = paste0(cs, "p_", c("rl", "ll", "rf"), "_mc"), value = p_mc),
+  num(name = paste0(cs, "p_rf_", c("rl", "ll"), "_r3"), value = p_rf,
+      digits = 3),
+  num(name = paste0(cs, c(paste0("p_", c("rl", "ll", "rf"), "_mc"),
+                          "p_mc_max"), "_r3"),
+      value = c(p_mc, max(p_mc)), digits = 3),
+  # Final ridge: penalty, apparent metrics, and every slope as a percent
+  # change in the odds, with its Bonferroni interval. glmnet penalizes the
+  # mean deviance with lambda / 2 times the squared norm, so the penalty of
+  # the paper's elastic net, on the mean log-likelihood, is lambda / 2.
+  num(name = paste0(cs, "lambda_onese"), value = cv0_all$lambda.1se / 2,
+      digits = 3),
+  num(name = paste0(cs, c("acc", "auc", "f1"), "_insample"),
+      value = c(acc_all_RL, auc_all_RL, f1_all_RL)),
+  num(name = paste0(cs, "odds_", odds$feature), value = odds$odds,
+      digits = 2),
+  num(name = paste0(cs, "odds_lo_", odds$feature), value = odds$odds_lo,
+      digits = 2),
+  num(name = paste0(cs, "odds_up_", odds$feature), value = odds$odds_up,
+      digits = 2),
+  # Masculine and feminine markers: counts, median effects, the totals
+  # without HighestNoteIndex, and the gap between the two largest feminine
+  # effects.
+  num(name = paste0(cs, c("n_sig_masc", "n_sig_fem", "fem_gap")),
+      value = c(length(masc), nrow(fem), floor(fem$odds[1] - fem$odds[2])),
+      digits = 0),
+  num(name = paste0(cs, c("median_masc", "median_fem")),
+      value = c(median(masc), median(fem$odds)), digits = 2),
+  num(name = paste0(cs, c("total_masc", "total_fem_nohigh")),
+      value = c(sum(masc), sum(fem$odds[fem$feature != "HighestNoteIndex"])),
+      digits = 1),
+  # Percent change in the masculine odds per semitone: lowering the lowest
+  # note at a fixed highest note (one more semitone of ambitus), and raising
+  # the highest note at a fixed ambitus (a decrease).
+  num(name = paste0(cs, c("semitone_low", "semitone_high")),
+      value = c(100 * (exp(beta_of("Ambitus") /
+                             sd_of("PartSop_Ambitus")) - 1),
+                100 * (1 - exp(beta_of("HighestNoteIndex") /
+                                 sd_of("PartSop_HighestNoteIndex")))),
+      digits = 2)
+)
+
+# Corpus numbers and examples, independent of the case study
+if (case_study == 1) {
+
+  known <- !is.na(df_all$Sex)
+  n_cell <- table(df_all$Gender, df_all$Sex)
+  n_gender <- table(df_all$Gender)
+  n_unknown <- table(df_all$Gender[!known])
+  dramas <- c(ale = "Ale", did = "Did", dem = "Dem", art = "Art",
+              adr = "Adr")
+  n_imported <- sum(!df_all$AriaOpera %in% dramas)
+  words <- c("zero", "one", "two", "three", "four", "five")
+
+  # The two arias of Table 9: Porpora's "Vivi superbo e regna" (Didone
+  # abbandonata, 1725) and Graun's "Se mai turbo il tuo riposo" (Alessandro
+  # nell'Indie, 1744).
+  ex <- c(porpora = "2180", graun = "1160")
+  ex_int <- c("LargestSemitonesAsc", "Ambitus", "LargestSemitonesDesc",
+              "HighestNoteIndex")
+  ex_dec <- c("DescendingIntervallicStd", "AbsoluteIntervallicTrimRatio",
+              "TrimmedAbsoluteIntervallicStd")
+  ex_val <- function(aria, feature) {
+
+    df_all[[paste0("PartSop_", feature)]][df_all$AriaId == ex[[aria]]]
+
+  }
+  ex_grid <- expand.grid(aria = names(ex), feature = c(ex_int, ex_dec),
+                         stringsAsFactors = FALSE)
+  ex_grid$value <- mapply(ex_val, ex_grid$aria, ex_grid$feature)
+  ex_grid$name <- paste0("ex_", ex_grid$aria, "_", ex_grid$feature)
+  ex_grid$digits <- ifelse(ex_grid$feature %in% ex_int, 0, 4)
+  stopifnot(nrow(ex_grid) == 14, !anyNA(ex_grid$value))
+
+  numbers <- bind_rows(
+    numbers,
+    # Size, authorship, dates, and singers of the corpus
+    num(name = c("n_arias", "n_composers", "n_anonymous", "n_singers",
+                 "n_known", "n_features_sop", "n_features", "n_boot"),
+        value = c(nrow(df_all), nlevels(droplevels(
+                    df_all$Composer[df_all$Composer != "Anon"])),
+                  sum(df_all$Composer == "Anon"),
+                  n_distinct(df_all$Singer[known]), sum(known),
+                  length(grep("^PartSop_", colnames(df_all))),
+                  length(selected_features), B),
+        digits = 0),
+    num(name = c("year_min", "year_max"), value = range(df_all$Year,
+                                                        na.rm = TRUE),
+        digits = 0, big_mark = ""),
+    num(name = paste0("n_arias_", names(dramas)),
+        value = sapply(dramas, function(d) sum(df_all$AriaOpera == d)),
+        digits = 0),
+    tibble(name = "n_arias_imported", value = n_imported,
+           tex = words[n_imported + 1]),
+    # Table 1 and the shares of aligned and unknown singers
+    num(name = c("n_masc", "n_masc_male", "n_masc_female", "n_masc_unknown",
+                 "n_fem", "n_fem_male", "n_fem_female", "n_fem_unknown",
+                 "n_aligned"),
+        value = c(n_gender[["Masculine"]], n_cell["Masculine", "Male"],
+                  n_cell["Masculine", "Female"], n_unknown[["Masculine"]],
+                  n_gender[["Feminine"]], n_cell["Feminine", "Male"],
+                  n_cell["Feminine", "Female"], n_unknown[["Feminine"]],
+                  n_cell["Masculine", "Male"] + n_cell["Feminine", "Female"]),
+        digits = 0),
+    num(name = c("pct_masc_male", "pct_fem_female", "pct_aligned"),
+        value = 100 * c(n_cell["Masculine", "Male"] / n_gender[["Masculine"]],
+                        n_cell["Feminine", "Female"] / n_gender[["Feminine"]],
+                        (n_cell["Masculine", "Male"] +
+                           n_cell["Feminine", "Female"]) / sum(known)),
+        digits = 2),
+    num(name = c("pct_unknown_lo", "pct_unknown_hi"),
+        value = c(floor(min(100 * n_unknown / n_gender)),
+                  ceiling(max(100 * n_unknown / n_gender))),
+        digits = 0),
+    # Table 2, one row per character
+    num(name = paste0("char_", tolower(table2$Character), "_female_ratio"),
+        value = table2$female_ratio, digits = 2),
+    num(name = paste0("char_", tolower(table2$Character), "_male_ratio"),
+        value = table2$male_ratio, digits = 2),
+    num(name = paste0("char_", tolower(table2$Character), "_known"),
+        value = table2$known, digits = 0),
+    num(name = paste0("char_", tolower(table2$Character), "_total"),
+        value = table2$total, digits = 0),
+    # Correlation that makes the correlation filter drop AverageDuration
+    num(name = "cor_avgdur_spe",
+        value = cor(df_all$PartSop_AverageDuration,
+                    df_all$PartSop_Spe_avg_abs_step_0.125,
+                    use = "pairwise.complete.obs"),
+        digits = 2),
+    # Table 9, and two of its values to two decimals for the prose
+    num(name = ex_grid$name, value = ex_grid$value, digits = ex_grid$digits),
+    num(name = paste0(ex_grid$name[ex_grid$digits == 4], "_r2"),
+        value = ex_grid$value[ex_grid$digits == 4], digits = 2)
+  )
+
+}
+
+# Numbers that compare the case studies, from the outputs of all the passes
+if (case_study == 3) {
+
+  acc_rl <- sapply(1:3, function(k) {
+
+    res <- read.csv(paste0("results/case_studies/all_results_case_study_", k,
+                           ".csv"))
+    res$Accuracy[res$Model == models[["rl"]]]
+
+  })
+
+  # Distance between the two arias of Table 9 in AbsoluteIntervallicTrimRatio,
+  # in standard deviations of the feature in this case study.
+  trim <- df_all$PartSop_AbsoluteIntervallicTrimRatio[
+    df_all$AriaId %in% c("2180", "1160")]
+  stopifnot(length(trim) == 2)
+  numbers <- bind_rows(
+    numbers,
+    num(name = c("acc_rl_min_r2", "acc_rl_max_r2"), value = range(acc_rl),
+        digits = 2),
+    num(name = "ex_trimratio_sd_diff",
+        value = abs(diff(trim)) /
+          sd_of("PartSop_AbsoluteIntervallicTrimRatio"),
+        digits = 1)
+  )
+
+}
+
+# Write the numbers of this pass, then rebuild paper_numbers.csv and
+# paper_numbers.tex from the numbers of every pass written so far: after the
+# last pass of case_studies.sh, they hold the numbers of all case studies.
+dir.create("results/paper_numbers", showWarnings = FALSE, recursive = TRUE)
+write.csv(numbers, paste0("results/paper_numbers/paper_numbers_cs",
+                          case_study, ".csv"),
+          row.names = FALSE)
+paper_numbers <- list.files("results/paper_numbers", full.names = TRUE,
+                            pattern = "^paper_numbers_cs[0-9]+\\.csv$") |>
+  lapply(read.csv, colClasses = c("character", "numeric", "character")) |>
+  bind_rows()
+write.csv(paper_numbers, "paper_numbers.csv", row.names = FALSE)
+write_paper_macros(numbers = paper_numbers, file = "paper_numbers.tex")
+paper_numbers |>
+  head(10) |>
+  kable()
 ```

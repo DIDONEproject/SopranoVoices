@@ -25,6 +25,8 @@ From the repository root:
 Alternatively (e.g. on Windows, where the shell script is not available), execute the following block in R from the repository root:
 
 ```r
+# Numbers of the paper, rebuilt from scratch by the passes below
+unlink("results/paper_numbers", recursive = TRUE)
 for (cs in 1:3) {
   message("Rendering for case study: ", cs)
   quarto::quarto_render(
@@ -46,6 +48,8 @@ Either route renders `case_studies.qmd` once per case study (1-3) and writes:
 | `results/final_model/` | Ridge fit on all data (coefficient CIs; in-sample metrics for reference only) |
 | `results/y_hats/` | Per-model test-set predictions |
 | `plots/` | Coefficient plots and the vocal-ranges figure |
+| `paper_numbers.tex`, `paper_numbers.csv` | Every number quoted in the paper, as one `\sv<Name>` LaTeX macro each and in long format (complete after the last pass) |
+| `results/paper_numbers/` | The numbers written by each pass, from which `paper_numbers.*` are rebuilt |
 
 `case_studies.sh` is the reference render loop; if the case study list changes, update it there first and keep the R block above in sync.
 
