@@ -169,7 +169,8 @@ categorical_terms <- c(
   "PartSop_IntervalA11_Per", "PartSop_IntervalA2_Per",
   "PartSop_IntervalA3_Per", "PartSop_IntervalA4_Per",
   "PartSop_IntervalA5_Per", "PartSop_IntervalA6_Per",
-  "PartSop_IntervalA8_Per"
+  "PartSop_IntervalA8_Per", "PartSop_IntervalA.8_Per",
+  "PartSop_IntervalA9_Per"
 )
 
 # Names of the non-categorical soprano features considered in the study:
@@ -251,15 +252,14 @@ boot_acc <- function(true_labels, pred_labels, n_boot = 1000, seed = 123) {
 
 ```{r, read-data}
 # Load the single-source dataset, downloaded from Zenodo on first use. The
-# literal NA values in Sex (arias with no singer record) become real NAs, and
-# stringsAsFactors turns Gender/Sex and the four character-valued interval
-# features into factors with alphabetical levels, so the second level is the
-# masculine/male class in every case study
+# empty values in Sex (arias with no singer record) become real NAs, and
+# stringsAsFactors turns Gender/Sex into factors with alphabetical levels, so
+# the second level is the masculine/male class in every case study
 data_file <- "sopranovoices.csv"
 data_doi <- "10.5281/zenodo.21757127"
 data_url <- paste0("https://zenodo.org/records/21757127/files/",
                    "sopranovoices.csv?download=1")
-data_md5 <- "2b495d57628d67f962e8fe44fdfcb02d"
+data_md5 <- "a8a5dd50eb73126407ed434b01377210"
 if (!file.exists(data_file)) {
 
   message("Downloading ", data_file, " from Zenodo (DOI ", data_doi, ")")
@@ -279,11 +279,18 @@ if (!file.exists(data_file)) {
 
 # Guarantee that every run uses the exact deposited file
 stopifnot(identical(unname(tools::md5sum(data_file)), data_md5))
-df_all <- read.csv(data_file, stringsAsFactors = TRUE)
-stopifnot(nrow(df_all) == 1682, ncol(df_all) == 576)
+df_all <- read.csv(data_file, stringsAsFactors = TRUE,
+                   na.strings = c("NA", ""))
+stopifnot(nrow(df_all) == 1879, ncol(df_all) == 406)
+
+# Exclude the aria attributed jointly to two characters of different gender
+df_all <- df_all |>
+  filter(Gender != "Feminine,Masculine") |>
+  droplevels()
+stopifnot(nrow(df_all) == 1878, nlevels(df_all$Gender) == 2)
 
 # Metadata columns, never used as predictors
-meta_cols <- c("AriaId", "ariaTitle", "AriaOpera", "Character", "Gender",
+meta_cols <- c("AriaId", "AriaName", "AriaOpera", "Character", "Gender",
                "Composer", "Year", "Singer", "Sex")
 
 # Case study subsets and target y:
