@@ -19,3 +19,4 @@
 sopranovoices.csv
 dataset_def2.csv
 make_sopranovoices.R
+extraction_*.csv

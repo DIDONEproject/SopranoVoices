@@ -182,20 +182,28 @@ categorical_terms <- c(
   "PartSop_IntervalA3_Per", "PartSop_IntervalA4_Per",
   "PartSop_IntervalA5_Per", "PartSop_IntervalA6_Per",
   "PartSop_IntervalA8_Per", "PartSop_IntervalA.8_Per",
-  "PartSop_IntervalA9_Per"
+  "PartSop_IntervalA9_Per", "PartSop_IntervalA.11_Per",
+  "PartSop_LargestIntervalAll", "PartSop_LargestIntervalAsc",
+  "PartSop_SmallestIntervalDesc"
+)
+
+# Excluded features with poor data on the source
+excluded_terms <- c(
+  "Quarters$", "PartSop_DynAbruptness", "PartSop_DynGrad",
+  "PartSop_SmallestSemitones(Asc|Desc)$"
 )
 
 # Names of the non-categorical soprano features considered in the study:
 # the PartSop_* columns minus the windowed/count/note-name/syllable columns,
-# the note-name variants of the highest/lowest notes, and the categorical
-# interval descriptors.
+# the note-name variants of the highest/lowest notes, the categorical
+# interval descriptors, and the excluded features.
 select_sop_features <- function(df) {
 
   feats <- grep("^PartSop_", colnames(df), value = TRUE)
   feats <- feats[!grepl(alt(drop_terms), feats)]
   feats <- feats[!grepl("^PartSop_HighestNote($|_)|^PartSop_LowestNote($|_)",
                         feats)]
-  feats[!grepl(alt(categorical_terms), feats)]
+  feats[!grepl(alt(categorical_terms, excluded_terms), feats)]
 
 }
 
@@ -337,15 +345,15 @@ write_paper_macros <- function(numbers, file) {
 # Read dataset
 
 ```{r, read-data}
-# Load the single-source dataset, downloaded from Zenodo on first use. The
-# empty values in Sex (arias with no singer record) become real NAs, and
-# stringsAsFactors turns Gender/Sex into factors with alphabetical levels, so
-# the second level is the masculine/male class in every case study.
-data_file <- "sopranovoices.csv"
-data_doi <- "10.5281/zenodo.21757127"
-data_url <- paste0("https://zenodo.org/records/21757127/files/",
-                   "sopranovoices.csv?download=1")
-data_md5 <- "a8a5dd50eb73126407ed434b01377210"
+# Load the single-source dataset (Zenodo version 3.0), downloaded on first
+# use. The empty values in Sex (arias with no singer record) become real NAs,
+# and stringsAsFactors turns Gender/Sex into factors with alphabetical levels,
+# so the second level is the masculine/male class in every case study.
+data_file <- "extraction_2026_11_21_full_aria_unfolded_soprano_1899.csv"
+data_doi <- "10.5281/zenodo.25375782"
+data_url <- paste0("https://zenodo.org/records/25375782/files/", data_file,
+                   "?download=1")
+data_md5 <- "0f7956ca5fc4c0b6bc7cf18f4cf78948"
 if (!file.exists(data_file)) {
 
   message("Downloading ", data_file, " from Zenodo (DOI ", data_doi, ")")
@@ -367,13 +375,19 @@ if (!file.exists(data_file)) {
 stopifnot(identical(unname(tools::md5sum(data_file)), data_md5))
 df_all <- read.csv(data_file, stringsAsFactors = TRUE,
                    na.strings = c("NA", ""))
-stopifnot(nrow(df_all) == 1879, ncol(df_all) == 406)
+stopifnot(nrow(df_all) == 1899, ncol(df_all) == 489)
 
-# Exclude the aria attributed jointly to two characters of different gender
-df_all <- df_all |>
-  filter(Gender != "Feminine,Masculine") |>
-  droplevels()
-stopifnot(nrow(df_all) == 1878, nlevels(df_all$Gender) == 2)
+# Check the scope: the arias of the five dramas, together with the three
+# settings of texts imported from other Metastasio dramas into their
+# productions (Las, Sir), each aria once and with a binary gender
+dramas_scope <- c("Adr", "Ale", "Art", "Dem", "Did", "Las", "Sir")
+stopifnot(all(df_all$AriaOpera %in% dramas_scope), !anyNA(df_all$Gender),
+          nlevels(df_all$Gender) == 2, !anyDuplicated(df_all$AriaId))
+
+# Check that each singer's coded sex is the same in all their arias
+sexes_per_singer <- tapply(df_all$Sex, df_all$Singer,
+                           function(x) n_distinct(x, na.rm = TRUE))
+stopifnot(all(sexes_per_singer <= 1, na.rm = TRUE))
 
 # Metadata columns, never used as predictors
 meta_cols <- c("AriaId", "AriaName", "AriaOpera", "Character", "Gender",
@@ -526,7 +540,7 @@ if (case_study == 1) {
 ```{r, recipes-subset}
 # Feature selection is name-based (deterministic given the column names)
 selected_features <- select_sop_features(train)
-stopifnot(length(selected_features) == 86)
+stopifnot(length(selected_features) == 73)
 train <- train |>
   select(all_of(selected_features), y)
 test <- test |>
@@ -1114,6 +1128,9 @@ numbers <- bind_rows(
   # the paper's elastic net, on the mean log-likelihood, is lambda / 2.
   num(name = paste0(cs, "lambda_onese"), value = cv0_all$lambda.1se / 2,
       digits = 3),
+  # Predictors left by the preprocessing, on all arias and on the training set
+  num(name = paste0(cs, c("n_pred_all", "n_pred_train")),
+      value = c(ncol(all_bake), ncol(train_bake)) - 1, digits = 0),
   num(name = paste0(cs, c("acc", "auc", "f1"), "_insample"),
       value = c(acc_all_RL, auc_all_RL, f1_all_RL)),
   num(name = paste0(cs, "odds_", odds$feature), value = odds$odds,
@@ -1180,13 +1197,26 @@ if (case_study == 1) {
     numbers,
     # Size, authorship, dates, and singers of the corpus
     num(name = c("n_arias", "n_composers", "n_anonymous", "n_singers",
-                 "n_known", "n_features_sop", "n_features", "n_boot"),
+                 "n_known", "n_characters", "n_features_sop", "n_features",
+                 "n_boot"),
         value = c(nrow(df_all), nlevels(droplevels(
-                    df_all$Composer[df_all$Composer != "Anon"])),
-                  sum(df_all$Composer == "Anon"),
+                    df_all$Composer[df_all$Composer != "Unknown Composer"])),
+                  sum(df_all$Composer == "Unknown Composer"),
                   n_distinct(df_all$Singer[known]), sum(known),
+                  nlevels(df_all$Character),
                   length(grep("^PartSop_", colnames(df_all))),
                   length(selected_features), B),
+        digits = 0),
+    # Arias of the two affects quoted in the Discussion
+    num(name = c("n_pity_fem", "n_pity_masc", "n_anger_masc", "n_anger_fem"),
+        value = c(sum(df_all$PassionA == "pity" &
+                        df_all$Gender == "Feminine", na.rm = TRUE),
+                  sum(df_all$PassionA == "pity" &
+                        df_all$Gender == "Masculine", na.rm = TRUE),
+                  sum(df_all$PassionA == "anger" &
+                        df_all$Gender == "Masculine", na.rm = TRUE),
+                  sum(df_all$PassionA == "anger" &
+                        df_all$Gender == "Feminine", na.rm = TRUE)),
         digits = 0),
     num(name = c("year_min", "year_max"), value = range(df_all$Year,
                                                         na.rm = TRUE),
@@ -1228,7 +1258,7 @@ if (case_study == 1) {
     # Correlation that makes the correlation filter drop AverageDuration
     num(name = "cor_avgdur_spe",
         value = cor(df_all$PartSop_AverageDuration,
-                    df_all$PartSop_Spe_avg_abs_step_0.125,
+                    df_all$PartSop_Spe_avg_abs_step_0.25,
                     use = "pairwise.complete.obs"),
         digits = 2),
     # Table 9, and two of its values to two decimals for the prose

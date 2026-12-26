@@ -1,2 +1,2 @@
 "Accuracy","AUC","Macro_F1","Model","Evaluation"
-0.624921728240451,0.65905723061692,0.59350105151421,"Ridge Logistic (RL)","In-sample (train + test)"
+0.622291021671827,0.665378787878789,0.603340451986136,"Ridge Logistic (RL)","In-sample (train + test)"
