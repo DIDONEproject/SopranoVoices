@@ -45,6 +45,7 @@ Either route renders `case_studies.qmd` once per case study (1-3) and writes:
 | `preprocessed_datasets/` | Baked train / test / combined designs |
 | `results/dataset_summary/` | Corpus-description tables of the paper (written in the case-study-1 pass) |
 | `results/case_studies/` | Test-set metrics and model comparisons |
+| `results/grouped_cv/` | AUC under random and grouped cross-validation, with the permutation p-value |
 | `results/final_model/` | Ridge fit on all data (coefficient CIs; in-sample metrics for reference only) |
 | `results/y_hats/` | Per-model test-set predictions |
 | `plots/` | Coefficient plots and the vocal-ranges figure |

@@ -59,6 +59,15 @@ B <- 100000
 # Confidence level for all intervals
 level <- 0.95
 ci_probs <- c((1 - level) / 2, 1 - (1 - level) / 2)
+
+# Fold assignments averaged in the grouped cross-validation
+n_rep <- 5
+
+# Permutations of the character-level permutation test
+B_perm <- 1000
+
+# Cores for the grouped cross-validation and the permutation test
+n_cores <- max(1, parallel::detectCores() - 2)
 ```
 
 # Load libraries
@@ -410,6 +419,16 @@ df <- switch(
     mutate(y = Sex),
   stop("Case study ", case_study, " not supported (expected 1, 2 or 3)")
 )
+
+# Groups of the grouped cross-validation: characters, composers, singers, and
+# the drama of the production.
+groups <- df |>
+  transmute(character = as.character(Character),
+            composer = ifelse(Composer == "Unknown Composer",
+                              paste0("anon_", AriaId),
+                              as.character(ComposerID)),
+            singer = as.character(SingerID),
+            drama = as.character(Drama))
 
 # Drop metadata and any factor levels emptied by the filters
 df <- df |>
@@ -945,6 +964,163 @@ latex_table |>
 
 \normalsize
 
+# Grouped cross-validation
+
+```{r, grouped-cv}
+# Assign whole groups g to k folds at random, within each class when y is
+# constant within the groups; with k groups or fewer, leave one group out.
+group_folds <- function(g, y, k = n_folds) {
+
+  # Leave one group out if there are k groups or fewer (the dramas)
+  groups_u <- unique(g)
+  if (length(groups_u) <= k) return(match(g, groups_u))
+
+  # Strata are the classes when each group has a single class (the characters
+  # and, in Case study 3, the singers), otherwise a single stratum.
+  pure <- all(tapply(y, g, n_distinct) == 1)
+  strata <- if (pure) y[match(groups_u, g)] else rep(1, length(groups_u))
+
+  # Deal the groups of each stratum to the k folds in turn, in random order
+  fold_g <- integer(length(groups_u))
+  for (s in unique(strata)) {
+
+    fold_g[strata == s] <- sample(rep_len(seq_len(k), sum(strata == s)))
+
+  }
+
+  # Each aria takes the fold of its group
+  return(fold_g[match(g, groups_u)])
+
+}
+
+# Mean held-out AUC of the ridge (lambda.min) or random forest (default mtry)
+# over folds of the groups g (stratified aria folds if g is NULL). The recipe
+# and the inner cv.glmnet folds, grouped alike, are built on each training fold.
+cv_auc <- function(data, g = NULL, seed, model = c("ridge", "rf")[1]) {
+
+  # Folds of the arias i, used for both the outer and the inner folds
+  set.seed(seed)
+  make_folds <- function(i) {
+
+    switch(is.null(g) + 1, group_folds(g = g[i], y = data$y[i]),
+           caret::createFolds(data$y[i], k = n_folds, list = FALSE))
+
+  }
+
+  # Outer folds, each held out in turn
+  fold <- make_folds(seq_len(nrow(data)))
+  auc <- sapply(sort(unique(fold)), function(f) {
+
+    # Preprocessing trained on the training fold, then applied to both folds
+    in_train <- fold != f
+    prep_f <- prep(preprocess_recipe(data = data[in_train, ]))
+    X_train <- bake(prep_f, new_data = NULL) |>
+      select(-y) |>
+      as.matrix()
+    X_test <- bake(prep_f, new_data = data[!in_train, ]) |>
+      select(-y) |>
+      as.matrix()
+
+    # Predicted probabilities for the held-out fold
+    p_hat <- if (model == "ridge") {
+
+      # Penalty chosen by inner folds of the training fold, grouped alike
+      fit <- cv.glmnet(x = X_train, y = data$y[in_train], alpha = 0,
+                       family = "binomial",
+                       foldid = make_folds(which(in_train)))
+      predict(fit, newx = X_test, s = "lambda.min", type = "response")
+
+    } else {
+
+      fit <- randomForest(x = X_train, y = data$y[in_train], ntree = n_tree)
+      predict(fit, newdata = X_test, type = "prob")[, 2]
+
+    }
+
+    # AUC within the held-out fold
+    auc_binary(data$y[!in_train], p_hat)
+
+  })
+
+  # Check that every held-out fold holds both classes
+  stopifnot(!anyNA(auc))
+  return(mean(auc))
+
+}
+
+# What the folds hold out in each case study ("random": single arias)
+folds <- switch(as.character(case_study),
+                "1" = c("random", "composer", "singer", "drama",
+                        "character"),
+                "2" = "character",
+                "3" = "singer")
+
+# Runs of cv_auc(): n_rep for each kind of folds and model, one per seed (fold
+# assignment), their AUCs being averaged below. Exceptions:
+# - the dramas run once, as leaving one drama out does not use the seed;
+# - the random forest runs only under character folds in Case study 1.
+runs <- expand.grid(folds = folds, seed = seq_len(n_rep),
+                    model = c("ridge", "rf"), stringsAsFactors = FALSE) |>
+  filter(folds != "drama" | seed == 1,
+         model == "ridge" | (case_study == 1 & folds == "character"))
+runs$auc <- parallel::mcmapply(function(f, seed, model) {
+
+  # Singer folds use only the arias with a known singer, random folds no groups
+  keep <- if (f == "singer") !is.na(groups$singer) else TRUE
+  g <- if (f == "random") NULL else groups[[f]][keep]
+  cv_auc(data = combined[keep, ], g = g, seed = seed, model = model)
+
+}, runs$folds, runs$seed, runs$model, mc.cores = n_cores)
+
+# Check that no run failed (a failed parallel run returns an error message)
+stopifnot(is.numeric(runs$auc))
+
+# AUC averaged over the fold assignments
+cv_summary <- runs |>
+  group_by(folds, model) |>
+  summarise(auc = mean(auc), .groups = "drop") |>
+  mutate(p_value = NA)
+
+# Permutation test of the ridge under character folds: permute the genders
+# among the characters and rerun everything, the n_rep assignments included.
+if (case_study %in% 1:2) {
+
+  # Gender of each character, permuted B_perm times
+  chars <- unique(groups$character)
+  gender_char <- combined$y[match(chars, groups$character)]
+  set.seed(987202226)
+  perms <- replicate(B_perm, sample(gender_char), simplify = FALSE)
+
+  # Null AUCs: each aria takes the permuted gender of its character
+  auc_null <- parallel::mclapply(perms, function(gender) {
+
+    d <- combined
+    d$y <- gender[match(groups$character, chars)]
+    mean(sapply(seq_len(n_rep),
+                function(s) cv_auc(data = d, g = groups$character, seed = s)))
+
+  }, mc.cores = n_cores) |>
+    unlist()
+
+  # Check that no permutation failed
+  stopifnot(is.numeric(auc_null), length(auc_null) == B_perm)
+
+  # p-value counting the observed AUC as one of the null ones
+  i <- cv_summary$folds == "character" & cv_summary$model == "ridge"
+  cv_summary$p_value[i] <- (1 + sum(auc_null >= cv_summary$auc[i])) /
+    (B_perm + 1)
+
+}
+cv_summary |>
+  kable(digits = 3)
+
+# Save the grouped cross-validation
+dir.create("results/grouped_cv", showWarnings = FALSE, recursive = TRUE)
+write.csv(cv_summary, paste0("results/grouped_cv/grouped_cv_case_study_",
+                             case_study, ".csv"),
+          row.names = FALSE)
+```
+
 # Ridge logistic for inference and final model on all data (train + test)
 
 ```{r, ridge-inf-fit}
@@ -1158,7 +1334,18 @@ numbers <- bind_rows(
                              sd_of("PartSop_Ambitus")) - 1),
                 100 * (1 - exp(beta_of("HighestNoteIndex") /
                                  sd_of("PartSop_HighestNoteIndex")))),
-      digits = 2)
+      digits = 2),
+  # Grouped cross-validation, the random forest with an _rf suffix, and the
+  # p-value of its permutation test
+  num(name = paste0(cs, "auc_cv_", cv_summary$folds,
+                    ifelse(cv_summary$model == "rf", "_rf", "")),
+      value = cv_summary$auc, digits = 3),
+  if (case_study %in% 1:2) {
+
+    num(name = paste0(cs, "perm_p"), value = na.omit(cv_summary$p_value),
+        digits = 3)
+
+  }
 )
 
 # Corpus numbers and examples, independent of the case study
@@ -1173,7 +1360,7 @@ if (case_study == 1) {
   n_imported <- sum(!df_all$AriaOpera %in% dramas)
   words <- c("zero", "one", "two", "three", "four", "five")
 
-  # The two arias of Table 9: Porpora's "Vivi superbo e regna" (Didone
+  # The two contrasting arias: Porpora's "Vivi superbo e regna" (Didone
   # abbandonata, 1725) and Graun's "Se mai turbo il tuo riposo" (Alessandro
   # nell'Indie, 1744).
   ex <- c(porpora = "2180", graun = "1160")
@@ -1198,14 +1385,14 @@ if (case_study == 1) {
     # Size, authorship, dates, and singers of the corpus
     num(name = c("n_arias", "n_composers", "n_anonymous", "n_singers",
                  "n_known", "n_characters", "n_features_sop", "n_features",
-                 "n_boot"),
+                 "n_boot", "n_perm", "n_rep"),
         value = c(nrow(df_all), nlevels(droplevels(
                     df_all$Composer[df_all$Composer != "Unknown Composer"])),
                   sum(df_all$Composer == "Unknown Composer"),
                   n_distinct(df_all$Singer[known]), sum(known),
                   nlevels(df_all$Character),
                   length(grep("^PartSop_", colnames(df_all))),
-                  length(selected_features), B),
+                  length(selected_features), B, B_perm, n_rep),
         digits = 0),
     # Arias of the two affects quoted in the Discussion
     num(name = c("n_pity_fem", "n_pity_masc", "n_anger_masc", "n_anger_fem"),
@@ -1261,7 +1448,7 @@ if (case_study == 1) {
                     df_all$PartSop_Spe_avg_abs_step_0.25,
                     use = "pairwise.complete.obs"),
         digits = 2),
-    # Table 9, and two of its values to two decimals for the prose
+    # Values of the two arias, two of them also to two decimals for the prose
     num(name = ex_grid$name, value = ex_grid$value, digits = ex_grid$digits),
     num(name = paste0(ex_grid$name[ex_grid$digits == 4], "_r2"),
         value = ex_grid$value[ex_grid$digits == 4], digits = 2)
@@ -1269,26 +1456,16 @@ if (case_study == 1) {
 
 }
 
-# Numbers that compare the case studies, from the outputs of all the passes
+# Numbers of Case study 3
 if (case_study == 3) {
 
-  acc_rl <- sapply(1:3, function(k) {
-
-    res <- read.csv(paste0("results/case_studies/all_results_case_study_", k,
-                           ".csv"))
-    res$Accuracy[res$Model == models[["rl"]]]
-
-  })
-
-  # Distance between the two arias of Table 9 in AbsoluteIntervallicTrimRatio,
+  # Distance between the two arias in AbsoluteIntervallicTrimRatio,
   # in standard deviations of the feature in this case study.
   trim <- df_all$PartSop_AbsoluteIntervallicTrimRatio[
     df_all$AriaId %in% c("2180", "1160")]
   stopifnot(length(trim) == 2)
   numbers <- bind_rows(
     numbers,
-    num(name = c("acc_rl_min_r2", "acc_rl_max_r2"), value = range(acc_rl),
-        digits = 2),
     num(name = "ex_trimratio_sd_diff",
         value = abs(diff(trim)) /
           sd_of("PartSop_AbsoluteIntervallicTrimRatio"),
