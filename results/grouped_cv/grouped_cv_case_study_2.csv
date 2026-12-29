@@ -1,2 +1,2 @@
-"folds","model","auc","p_value"
-"character","ridge",0.6389426838984,0.011988011988012
+"folds","model","auc","n_null","p_value"
+"character","ridge",0.632358158586722,1,0.000999000999000999

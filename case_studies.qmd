@@ -993,10 +993,11 @@ group_folds <- function(g, y, k = n_folds) {
 
 }
 
-# Mean held-out AUC of the ridge (lambda.min) or random forest (default mtry)
-# over folds of the groups g (stratified aria folds if g is NULL). The recipe
-# and the inner cv.glmnet folds, grouped alike, are built on each training fold.
-cv_auc <- function(data, g = NULL, seed, model = c("ridge", "rf")[1]) {
+# Mean held-out AUC of the ridge or lasso (lambda.1se) or random forest (tuned
+# mtry) over folds of the groups g (stratified aria folds if g is NULL), and
+# number of folds with an intercept-only fit (lambda.1se the largest penalty).
+cv_auc <- function(data, g = NULL, seed,
+                   model = c("ridge", "lasso", "rf")[1]) {
 
   # Folds of the arias i, used for both the outer and the inner folds
   set.seed(seed)
@@ -1009,7 +1010,7 @@ cv_auc <- function(data, g = NULL, seed, model = c("ridge", "rf")[1]) {
 
   # Outer folds, each held out in turn
   fold <- make_folds(seq_len(nrow(data)))
-  auc <- sapply(sort(unique(fold)), function(f) {
+  res <- sapply(sort(unique(fold)), function(f) {
 
     # Preprocessing trained on the training fold, then applied to both folds
     in_train <- fold != f
@@ -1021,30 +1022,42 @@ cv_auc <- function(data, g = NULL, seed, model = c("ridge", "rf")[1]) {
       select(-y) |>
       as.matrix()
 
-    # Predicted probabilities for the held-out fold
-    p_hat <- if (model == "ridge") {
+    # Inner folds of the training fold, grouped alike
+    inner <- make_folds(which(in_train))
 
-      # Penalty chosen by inner folds of the training fold, grouped alike
-      fit <- cv.glmnet(x = X_train, y = data$y[in_train], alpha = 0,
-                       family = "binomial",
-                       foldid = make_folds(which(in_train)))
-      predict(fit, newx = X_test, s = "lambda.min", type = "response")
+    # Predicted probabilities for the held-out fold
+    if (model %in% c("ridge", "lasso")) {
+
+      # Penalty by the one standard error rule on the inner folds
+      fit <- cv.glmnet(x = X_train, y = data$y[in_train],
+                       alpha = as.numeric(model == "lasso"),
+                       family = "binomial", foldid = inner)
+      p_hat <- predict(fit, newx = X_test, s = "lambda.1se", type = "response")
+      null_fit <- fit$lambda.1se == max(fit$lambda)
 
     } else {
 
-      fit <- randomForest(x = X_train, y = data$y[in_train], ntree = n_tree)
-      predict(fit, newdata = X_test, type = "prob")[, 2]
+      # mtry by AUC over n_tune values on the inner folds
+      ctrl <- trainControl(method = "cv", classProbs = TRUE,
+                           summaryFunction = twoClassSummary,
+                           index = lapply(sort(unique(inner)),
+                                          function(k) which(inner != k)))
+      fit <- train(x = X_train, y = data$y[in_train], method = "rf",
+                   metric = "ROC", trControl = ctrl, tuneLength = n_tune,
+                   ntree = n_tree)
+      p_hat <- predict(fit, newdata = X_test, type = "prob")[, 2]
+      null_fit <- FALSE
 
     }
 
     # AUC within the held-out fold
-    auc_binary(data$y[!in_train], p_hat)
+    c(auc = auc_binary(data$y[!in_train], p_hat), null_fit = null_fit)
 
   })
 
   # Check that every held-out fold holds both classes
-  stopifnot(!anyNA(auc))
-  return(mean(auc))
+  stopifnot(!anyNA(res["auc", ]))
+  return(c(auc = mean(res["auc", ]), n_null = sum(res["null_fit", ])))
 
 }
 
@@ -1058,12 +1071,14 @@ folds <- switch(as.character(case_study),
 # Runs of cv_auc(): n_rep for each kind of folds and model, one per seed (fold
 # assignment), their AUCs being averaged below. Exceptions:
 # - the dramas run once, as leaving one drama out does not use the seed;
-# - the random forest runs only under character folds in Case study 1.
+# - the lasso and the random forest run only under character folds in Case
+#   study 1.
 runs <- expand.grid(folds = folds, seed = seq_len(n_rep),
-                    model = c("ridge", "rf"), stringsAsFactors = FALSE) |>
+                    model = c("ridge", "lasso", "rf"),
+                    stringsAsFactors = FALSE) |>
   filter(folds != "drama" | seed == 1,
          model == "ridge" | (case_study == 1 & folds == "character"))
-runs$auc <- parallel::mcmapply(function(f, seed, model) {
+res <- parallel::mcmapply(function(f, seed, model) {
 
   # Singer folds use only the arias with a known singer, random folds no groups
   keep <- if (f == "singer") !is.na(groups$singer) else TRUE
@@ -1073,12 +1088,13 @@ runs$auc <- parallel::mcmapply(function(f, seed, model) {
 }, runs$folds, runs$seed, runs$model, mc.cores = n_cores)
 
 # Check that no run failed (a failed parallel run returns an error message)
-stopifnot(is.numeric(runs$auc))
+stopifnot(is.numeric(res))
+runs <- cbind(runs, t(res))
 
-# AUC averaged over the fold assignments
+# AUC averaged over the fold assignments, intercept-only fits summed
 cv_summary <- runs |>
   group_by(folds, model) |>
-  summarise(auc = mean(auc), .groups = "drop") |>
+  summarise(auc = mean(auc), n_null = sum(n_null), .groups = "drop") |>
   mutate(p_value = NA)
 
 # Permutation test of the ridge under character folds: permute the genders
@@ -1097,7 +1113,8 @@ if (case_study %in% 1:2) {
     d <- combined
     d$y <- gender[match(groups$character, chars)]
     mean(sapply(seq_len(n_rep),
-                function(s) cv_auc(data = d, g = groups$character, seed = s)))
+                function(s) cv_auc(data = d, g = groups$character,
+                                   seed = s)["auc"]))
 
   }, mc.cores = n_cores) |>
     unlist()
@@ -1272,6 +1289,9 @@ beta_of <- function(feature) {
 
 }
 
+# Suffixes of the grouped cross-validation macros by model
+suffix <- c(ridge = "_rl", lasso = "_ll", rf = "_rf")
+
 numbers <- bind_rows(
   # Sizes of the case study and of its split; the majority class of the
   # whole case study.
@@ -1335,10 +1355,9 @@ numbers <- bind_rows(
                 100 * (1 - exp(beta_of("HighestNoteIndex") /
                                  sd_of("PartSop_HighestNoteIndex")))),
       digits = 2),
-  # Grouped cross-validation, the random forest with an _rf suffix, and the
-  # p-value of its permutation test
-  num(name = paste0(cs, "auc_cv_", cv_summary$folds,
-                    ifelse(cv_summary$model == "rf", "_rf", "")),
+  # Grouped cross-validation, with _rl, _ll, and _rf suffixes for the ridge,
+  # lasso, and random forest, and the p-value of the permutation test
+  num(name = paste0(cs, "auc_cv_", cv_summary$folds, suffix[cv_summary$model]),
       value = cv_summary$auc, digits = 3),
   if (case_study %in% 1:2) {
 

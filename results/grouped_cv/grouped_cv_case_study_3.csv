@@ -1,2 +1,2 @@
-"folds","model","auc","p_value"
-"singer","ridge",0.637287857960786,NA
+"folds","model","auc","n_null","p_value"
+"singer","ridge",0.631915794855259,0,NA

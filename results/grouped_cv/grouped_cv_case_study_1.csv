@@ -1,7 +1,7 @@
-"folds","model","auc","p_value"
-"character","rf",0.642996175102482,NA
-"character","ridge",0.675337239252875,0.000999000999000999
-"composer","ridge",0.695309003787484,NA
-"drama","ridge",0.66821221448188,NA
-"random","ridge",0.689097022977023,NA
-"singer","ridge",0.669750535044859,NA
+"folds","model","auc","n_null","p_value"
+"character","rf",0.64147894740552,0,NA
+"character","ridge",0.651812927001096,1,0.000999000999000999
+"composer","ridge",0.686913371848156,0,NA
+"drama","ridge",0.654662734165793,0,NA
+"random","ridge",0.682144211590878,0,NA
+"singer","ridge",0.656823892295023,0,NA
