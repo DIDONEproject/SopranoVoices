@@ -12,7 +12,7 @@ The data source is `extraction_2026_11_21_full_aria_unfolded_soprano_1899.csv` (
 
 `case_studies.qmd` downloads the data from Zenodo the first time it is rendered, verifies its MD5 checksum, and reuses the local copy on every later run, so no manual download is needed.
 
-The three case study subsets are derived inside `case_studies.qmd`: (1) all arias, target = character gender; (2) arias whose character gender aligns with the premiering singer's sex, target = character gender; (3) arias with a known singer, target = singer's sex.
+Both case studies are computed in a single render of `case_studies.qmd`: (1) the character's gender, on all arias and, as a check, on the arias whose singer's sex matches it; (2) the singer's sex, on the arias with a known singer, overall and within the masculine and the feminine roles.
 
 ## Reproducing the case studies
 
@@ -25,34 +25,24 @@ From the repository root:
 Alternatively (e.g. on Windows, where the shell script is not available), execute the following block in R from the repository root:
 
 ```r
-# Numbers of the paper, rebuilt from scratch by the passes below
-unlink("results/paper_numbers", recursive = TRUE)
-for (cs in 1:3) {
-  message("Rendering for case study: ", cs)
-  quarto::quarto_render(
-    input = "case_studies.qmd",
-    execute_params = list(case_study = cs),
-    output_file = paste0("case_study_", cs, ".pdf")
-  )
-}
+quarto::quarto_render(input = "case_studies.qmd")
 ```
 
-Either route renders `case_studies.qmd` once per case study (1-3) and writes:
+Either route renders `case_studies.qmd` once and writes:
 
 | Output | Contents |
 | --- | --- |
-| `case_study_<n>.pdf` | Full report per case study |
+| `case_studies.pdf` | Full report |
 | `preprocessed_datasets/` | Baked train / test / combined designs |
-| `results/dataset_summary/` | Corpus-description tables of the paper (written in the case-study-1 pass) |
+| `results/dataset_summary/` | Corpus-description tables of the paper |
 | `results/case_studies/` | Test-set metrics and model comparisons |
-| `results/grouped_cv/` | AUC under random and grouped cross-validation, with the permutation p-value |
+| `results/grouped_cv/` | AUC under random and grouped cross-validation of both case studies, with the permutation p-values (Bonferroni-corrected in Case study 2) |
 | `results/final_model/` | Ridge fit on all data (coefficient CIs; in-sample metrics for reference only) |
 | `results/y_hats/` | Per-model test-set predictions |
-| `plots/` | Coefficient plots and the vocal-ranges figure |
-| `paper_numbers.tex`, `paper_numbers.csv` | Every number quoted in the paper, as one `\sv<Name>` LaTeX macro each and in long format (complete after the last pass) |
-| `results/paper_numbers/` | The numbers written by each pass, from which `paper_numbers.*` are rebuilt |
+| `plots/` | Coefficient plot and the vocal-ranges figure |
+| `paper_numbers.tex`, `paper_numbers.csv` | Every number quoted in the paper, as one `\sv<Name>` LaTeX macro each and in long format |
 
-`case_studies.sh` is the reference render loop; if the case study list changes, update it there first and keep the R block above in sync.
+`case_studies.sh` is the reference render; keep the R block above in sync with it.
 
 ### Requirements
 

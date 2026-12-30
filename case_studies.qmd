@@ -15,27 +15,6 @@ editor_options:
   chunk_output_type: console
 ---
 
-```{=html}
-<!--
-
-# This report is rendered once per case study.
-# To reproduce all case studies, run ./case_studies.sh from the repository
-# root. Alternatively, execute the following block in R:
-
-# Numbers of the paper, rebuilt from scratch by the passes below
-unlink("results/paper_numbers", recursive = TRUE)
-for (cs in 1:3) {
-  message("Rendering for case study: ", cs)
-  quarto::quarto_render(
-    input = "case_studies.qmd",
-    execute_params = list(case_study = cs),
-    output_file = paste0("case_study_", cs, ".pdf")
-  )
-}
-
---->
-```
-
 ```{r, setup-params}
 #| echo: false
 # Report parameters
@@ -63,10 +42,10 @@ ci_probs <- c((1 - level) / 2, 1 - (1 - level) / 2)
 # Fold assignments averaged in the grouped cross-validation
 n_rep <- 5
 
-# Permutations of the character-level permutation test
+# Permutations of each permutation test
 B_perm <- 1000
 
-# Cores for the grouped cross-validation and the permutation test
+# Cores for the grouped cross-validation and the permutation tests
 n_cores <- max(1, parallel::detectCores() - 2)
 ```
 
@@ -402,38 +381,26 @@ stopifnot(all(sexes_per_singer <= 1, na.rm = TRUE))
 meta_cols <- c("AriaId", "AriaName", "AriaOpera", "Character", "Gender",
                "Composer", "Year", "Singer", "Sex")
 
-# Case study subsets and target y:
-# 1 = all arias, y = character gender;
-# 2 = arias whose character gender aligns with the singer's sex, y = gender;
-# 3 = arias with a known singer, y = singer's sex.
-df <- switch(
-  as.character(case_study),
-  "1" = df_all |>
-    mutate(y = Gender),
-  "2" = df_all |>
-    filter((Gender == "Feminine" & Sex == "Female") |
-             (Gender == "Masculine" & Sex == "Male")) |>
-    mutate(y = Gender),
-  "3" = df_all |>
-    filter(!is.na(Sex)) |>
-    mutate(y = Sex),
-  stop("Case study ", case_study, " not supported (expected 1, 2 or 3)")
-)
+# All arias, with the character's gender as target y; the analyses of the
+# singer's sex take their arias and target from groups below.
+df <- df_all |>
+  mutate(y = Gender)
 
-# Groups of the grouped cross-validation: characters, composers, singers, and
-# the drama of the production.
+# Groups of the grouped cross-validation (characters, composers, singers, and
+# the drama of the production), and the character's gender and singer's sex.
 groups <- df |>
   transmute(character = as.character(Character),
             composer = ifelse(Composer == "Unknown Composer",
                               paste0("anon_", AriaId),
                               as.character(ComposerID)),
             singer = as.character(SingerID),
-            drama = as.character(Drama))
+            drama = as.character(Drama),
+            gender = Gender,
+            sex = Sex)
 
-# Drop metadata and any factor levels emptied by the filters
+# Drop metadata
 df <- df |>
-  select(-all_of(meta_cols)) |>
-  droplevels()
+  select(-all_of(meta_cols))
 
 # Number of observations per group
 df |>
@@ -455,8 +422,7 @@ test <- testing(split_obj)
 #| fig.height: 2.9
 # Two-panel boxplots of the arias' vocal ranges: highest and lowest notes by
 # premiering singer's sex (arias with a known singer) and by character gender
-# (all arias). Independent of the current case study, so it is rendered only
-# in the case_study == 1 pass.
+# (all arias).
 if (case_study == 1) {
 
   make_ranges <- function(data, group, panel) {
@@ -513,8 +479,6 @@ if (case_study == 1) {
 ```{r, dataset-summary}
 # Sources for the corpus-description tables of the paper: character gender vs.
 # premiering singer's sex (Table 1) and the per-character breakdown (Table 2).
-# Independent of the current case study, so written only in the
-# case_study == 1 pass.
 if (case_study == 1) {
 
   dir.create("results/dataset_summary", showWarnings = FALSE, recursive = TRUE)
@@ -975,8 +939,8 @@ group_folds <- function(g, y, k = n_folds) {
   groups_u <- unique(g)
   if (length(groups_u) <= k) return(match(g, groups_u))
 
-  # Strata are the classes when each group has a single class (the characters
-  # and, in Case study 3, the singers), otherwise a single stratum.
+  # Strata are the classes when each group has a single class (the characters,
+  # and the singers for the singer's sex), otherwise a single stratum.
   pure <- all(tapply(y, g, n_distinct) == 1)
   strata <- if (pure) y[match(groups_u, g)] else rep(1, length(groups_u))
 
@@ -993,11 +957,12 @@ group_folds <- function(g, y, k = n_folds) {
 
 }
 
-# Mean held-out AUC of the ridge or lasso (lambda.1se) or random forest (tuned
-# mtry) over folds of the groups g (stratified aria folds if g is NULL), and
-# number of folds with an intercept-only fit (lambda.1se the largest penalty).
+# Mean held-out AUC of the ridge or lasso (penalty s, lambda.1se by default)
+# or random forest (tuned mtry) over folds of the groups g (stratified aria
+# folds if g is NULL), and number of folds with an intercept-only fit (penalty
+# the largest of the path).
 cv_auc <- function(data, g = NULL, seed,
-                   model = c("ridge", "lasso", "rf")[1]) {
+                   model = c("ridge", "lasso", "rf")[1], s = "lambda.1se") {
 
   # Folds of the arias i, used for both the outer and the inner folds
   set.seed(seed)
@@ -1028,12 +993,12 @@ cv_auc <- function(data, g = NULL, seed,
     # Predicted probabilities for the held-out fold
     if (model %in% c("ridge", "lasso")) {
 
-      # Penalty by the one standard error rule on the inner folds
+      # Penalty s on the inner folds
       fit <- cv.glmnet(x = X_train, y = data$y[in_train],
                        alpha = as.numeric(model == "lasso"),
                        family = "binomial", foldid = inner)
-      p_hat <- predict(fit, newx = X_test, s = "lambda.1se", type = "response")
-      null_fit <- fit$lambda.1se == max(fit$lambda)
+      p_hat <- predict(fit, newx = X_test, s = s, type = "response")
+      null_fit <- fit[[s]] == max(fit$lambda)
 
     } else {
 
@@ -1061,31 +1026,62 @@ cv_auc <- function(data, g = NULL, seed,
 
 }
 
-# What the folds hold out in each case study ("random": single arias)
-folds <- switch(as.character(case_study),
-                "1" = c("random", "composer", "singer", "drama",
-                        "character"),
-                "2" = "character",
-                "3" = "singer")
+# Arias of each analysis. Case study 1 predicts the character's gender on all
+# the arias and, as a check, on those whose singer's sex matches it (aligned);
+# Case study 2 predicts the singer's sex on the arias with a known singer,
+# overall and within the masculine and the feminine roles.
+known <- !is.na(groups$sex)
+rows <- list(all = rep(TRUE, nrow(groups)),
+             aligned = known & ((groups$gender == "Feminine") ==
+                                  (groups$sex == "Female")),
+             known = known,
+             masculine = known & groups$gender == "Masculine",
+             feminine = known & groups$gender == "Feminine")
 
-# Runs of cv_auc(): n_rep for each kind of folds and model, one per seed (fold
-# assignment), their AUCs being averaged below. Exceptions:
-# - the dramas run once, as leaving one drama out does not use the seed;
-# - the lasso and the random forest run only under character folds in Case
-#   study 1.
-runs <- expand.grid(folds = folds, seed = seq_len(n_rep),
-                    model = c("ridge", "lasso", "rf"),
-                    stringsAsFactors = FALSE) |>
-  filter(folds != "drama" | seed == 1,
-         model == "ridge" | (case_study == 1 & folds == "character"))
-res <- parallel::mcmapply(function(f, seed, model) {
+# Target of each analysis, over all the arias
+target <- function(a) {
 
-  # Singer folds use only the arias with a known singer, random folds no groups
-  keep <- if (f == "singer") !is.na(groups$singer) else TRUE
+  if (a %in% c("all", "aligned")) groups$gender else groups$sex
+
+}
+
+# Analyses, kinds of folds ("random": single arias), models, and penalties.
+# Within each gender of role, the one standard error rule gives the
+# intercept-only fit in every fold, so lambda.min is also reported.
+analyses <- tribble(
+  ~analysis,   ~folds,      ~model,  ~s,
+  "all",       "random",    "ridge", "lambda.1se",
+  "all",       "composer",  "ridge", "lambda.1se",
+  "all",       "singer",    "ridge", "lambda.1se",
+  "all",       "drama",     "ridge", "lambda.1se",
+  "all",       "character", "ridge", "lambda.1se",
+  "all",       "character", "lasso", "lambda.1se",
+  "all",       "character", "rf",    "lambda.1se",
+  "aligned",   "character", "ridge", "lambda.1se",
+  "known",     "singer",    "ridge", "lambda.1se",
+  "masculine", "singer",    "ridge", "lambda.1se",
+  "masculine", "singer",    "ridge", "lambda.min",
+  "feminine",  "singer",    "ridge", "lambda.1se",
+  "feminine",  "singer",    "ridge", "lambda.min"
+)
+
+# Runs of cv_auc(): n_rep for each row of analyses, one per seed (fold
+# assignment), their AUCs being averaged below, except for the dramas, which
+# run once, as leaving one drama out does not use the seed.
+runs <- merge(analyses, data.frame(seed = seq_len(n_rep))) |>
+  filter(folds != "drama" | seed == 1)
+res <- parallel::mcmapply(function(a, f, model, s, seed) {
+
+  # Arias and target of analysis a (singer folds only on the arias with a known
+  # singer) and groups of folds f (none for random folds).
+  keep <- rows[[a]] & (f != "singer" | known)
+  d <- combined[keep, ]
+  d$y <- droplevels(target(a)[keep])
   g <- if (f == "random") NULL else groups[[f]][keep]
-  cv_auc(data = combined[keep, ], g = g, seed = seed, model = model)
+  cv_auc(data = d, g = g, seed = seed, model = model, s = s)
 
-}, runs$folds, runs$seed, runs$model, mc.cores = n_cores)
+}, runs$analysis, runs$folds, runs$model, runs$s, runs$seed,
+                          mc.cores = n_cores, mc.preschedule = FALSE)
 
 # Check that no run failed (a failed parallel run returns an error message)
 stopifnot(is.numeric(res))
@@ -1093,28 +1089,34 @@ runs <- cbind(runs, t(res))
 
 # AUC averaged over the fold assignments, intercept-only fits summed
 cv_summary <- runs |>
-  group_by(folds, model) |>
-  summarise(auc = mean(auc), n_null = sum(n_null), .groups = "drop") |>
-  mutate(p_value = NA)
+  group_by(analysis, folds, model, s) |>
+  summarise(auc = mean(auc), n_null = sum(n_null), .groups = "drop")
 
-# Permutation test of the ridge under character folds: permute the genders
-# among the characters and rerun everything, the n_rep assignments included.
-if (case_study %in% 1:2) {
+# Check that lambda.1se is intercept-only in every fold within the roles
+roles_1se <- cv_summary$analysis %in% c("masculine", "feminine") &
+  cv_summary$s == "lambda.1se"
+stopifnot(cv_summary$n_null[roles_1se] == n_rep * n_folds)
 
-  # Gender of each character, permuted B_perm times
-  chars <- unique(groups$character)
-  gender_char <- combined$y[match(chars, groups$character)]
+# Permutation test of the observed AUC obs of the ridge with penalty s in
+# analysis a under folds f: permute the target among the groups (genders among
+# characters, sexes among singers) and rerun everything, the n_rep assignments
+# included.
+perm_p <- function(a, f, s, obs) {
+
+  # Target of each group, permuted B_perm times
+  d <- combined[rows[[a]], ]
+  y <- droplevels(target(a)[rows[[a]]])
+  g <- groups[[f]][rows[[a]]]
+  groups_u <- unique(g)
   set.seed(987202226)
-  perms <- replicate(B_perm, sample(gender_char), simplify = FALSE)
+  perms <- replicate(B_perm, sample(y[match(groups_u, g)]), simplify = FALSE)
 
-  # Null AUCs: each aria takes the permuted gender of its character
-  auc_null <- parallel::mclapply(perms, function(gender) {
+  # Null AUCs: each aria takes the permuted target of its group
+  auc_null <- parallel::mclapply(perms, function(y_perm) {
 
-    d <- combined
-    d$y <- gender[match(groups$character, chars)]
+    d$y <- y_perm[match(g, groups_u)]
     mean(sapply(seq_len(n_rep),
-                function(s) cv_auc(data = d, g = groups$character,
-                                   seed = s)["auc"]))
+                function(r) cv_auc(data = d, g = g, seed = r, s = s)["auc"]))
 
   }, mc.cores = n_cores) |>
     unlist()
@@ -1123,19 +1125,26 @@ if (case_study %in% 1:2) {
   stopifnot(is.numeric(auc_null), length(auc_null) == B_perm)
 
   # p-value counting the observed AUC as one of the null ones
-  i <- cv_summary$folds == "character" & cv_summary$model == "ridge"
-  cv_summary$p_value[i] <- (1 + sum(auc_null >= cv_summary$auc[i])) /
-    (B_perm + 1)
+  return((1 + sum(auc_null >= obs)) / (B_perm + 1))
 
 }
+
+# Permutation tests of the ridge: the character's gender under character folds
+# (all and aligned arias), and the singer's sex within each gender of role at
+# lambda.min, Bonferroni-corrected over the two genders of role.
+perm_rows <- with(cv_summary, model == "ridge" &
+                    (folds == "character" | s == "lambda.min"))
+cv_summary$p_value <- NA_real_
+cv_summary$p_value[perm_rows] <- with(cv_summary[perm_rows, ],
+                                      mapply(perm_p, analysis, folds, s, auc))
+min_s <- cv_summary$s == "lambda.min"
+cv_summary$p_value[min_s] <- pmin(1, 2 * cv_summary$p_value[min_s])
 cv_summary |>
   kable(digits = 3)
 
 # Save the grouped cross-validation
 dir.create("results/grouped_cv", showWarnings = FALSE, recursive = TRUE)
-write.csv(cv_summary, paste0("results/grouped_cv/grouped_cv_case_study_",
-                             case_study, ".csv"),
-          row.names = FALSE)
+write.csv(cv_summary, "results/grouped_cv/grouped_cv.csv", row.names = FALSE)
 ```
 
 # Ridge logistic for inference and final model on all data (train + test)
@@ -1247,10 +1256,8 @@ write.csv(glmnet_summary, paste0("results/final_model/rl_final_model_results",
 # Numbers for the paper
 
 ```{r, paper-numbers}
-# Every number that the paper quotes from this pass, in long format.
-# Names of the case-study numbers start with cs<n>_; the corpus numbers and the
-# examples of the Discussion are computed in the case_study == 1 pass, and the
-# numbers that compare the case studies in the case_study == 3 pass.
+# Every number that the paper quotes, in long format. Names of the case-study
+# numbers start with cs1_ or cs2_.
 cs <- paste0("cs", case_study, "_")
 mt <- metrics_table_combined
 models <- c(rl = "Ridge Logistic (RL)", ll = "Lasso Logistic (LL)",
@@ -1289,8 +1296,16 @@ beta_of <- function(feature) {
 
 }
 
-# Suffixes of the grouped cross-validation macros by model
-suffix <- c(ridge = "_rl", lasso = "_ll", rf = "_rf")
+# Names of the grouped cross-validation numbers: Case study 1 by kind of folds
+# (and aligned arias), Case study 2 by analysis, with _rl, _ll, and _rf
+# suffixes for the ridge, lasso, and random forest, and _min for lambda.min.
+cv_name <- with(cv_summary,
+                paste0(ifelse(analysis %in% c("all", "aligned"), "cs1_",
+                              "cs2_"),
+                       "auc_cv_", ifelse(analysis == "all", folds, analysis),
+                       c(ridge = "_rl", lasso = "_ll", rf = "_rf")[model],
+                       ifelse(s == "lambda.min", "_min", "")))
+tested <- !is.na(cv_summary$p_value)
 
 numbers <- bind_rows(
   # Sizes of the case study and of its split; the majority class of the
@@ -1355,22 +1370,15 @@ numbers <- bind_rows(
                 100 * (1 - exp(beta_of("HighestNoteIndex") /
                                  sd_of("PartSop_HighestNoteIndex")))),
       digits = 2),
-  # Grouped cross-validation, with _rl, _ll, and _rf suffixes for the ridge,
-  # lasso, and random forest, and the p-value of the permutation test
-  num(name = paste0(cs, "auc_cv_", cv_summary$folds, suffix[cv_summary$model]),
-      value = cv_summary$auc, digits = 3),
-  if (case_study %in% 1:2) {
-
-    num(name = paste0(cs, "perm_p"), value = na.omit(cv_summary$p_value),
-        digits = 3)
-
-  }
+  # Grouped cross-validation and the permutation p-values
+  num(name = cv_name, value = cv_summary$auc, digits = 3),
+  num(name = sub("auc_cv", "perm_p", cv_name[tested]),
+      value = cv_summary$p_value[tested], digits = 3)
 )
 
-# Corpus numbers and examples, independent of the case study
+# Corpus numbers
 if (case_study == 1) {
 
-  known <- !is.na(df_all$Sex)
   n_cell <- table(df_all$Gender, df_all$Sex)
   n_gender <- table(df_all$Gender)
   n_unknown <- table(df_all$Gender[!known])
@@ -1379,25 +1387,8 @@ if (case_study == 1) {
   n_imported <- sum(!df_all$AriaOpera %in% dramas)
   words <- c("zero", "one", "two", "three", "four", "five")
 
-  # The two contrasting arias: Porpora's "Vivi superbo e regna" (Didone
-  # abbandonata, 1725) and Graun's "Se mai turbo il tuo riposo" (Alessandro
-  # nell'Indie, 1744).
-  ex <- c(porpora = "2180", graun = "1160")
-  ex_int <- c("LargestSemitonesAsc", "Ambitus", "LargestSemitonesDesc",
-              "HighestNoteIndex")
-  ex_dec <- c("DescendingIntervallicStd", "AbsoluteIntervallicTrimRatio",
-              "TrimmedAbsoluteIntervallicStd")
-  ex_val <- function(aria, feature) {
-
-    df_all[[paste0("PartSop_", feature)]][df_all$AriaId == ex[[aria]]]
-
-  }
-  ex_grid <- expand.grid(aria = names(ex), feature = c(ex_int, ex_dec),
-                         stringsAsFactors = FALSE)
-  ex_grid$value <- mapply(ex_val, ex_grid$aria, ex_grid$feature)
-  ex_grid$name <- paste0("ex_", ex_grid$aria, "_", ex_grid$feature)
-  ex_grid$digits <- ifelse(ex_grid$feature %in% ex_int, 0, 4)
-  stopifnot(nrow(ex_grid) == 14, !anyNA(ex_grid$value))
+  # Singers by gender of role and sex, for the analyses of Case study 2
+  n_sing <- table(unique(df_all[known, c("SingerID", "Gender", "Sex")])[, -1])
 
   numbers <- bind_rows(
     numbers,
@@ -1432,7 +1423,7 @@ if (case_study == 1) {
         digits = 0),
     tibble(name = "n_arias_imported", value = n_imported,
            tex = words[n_imported + 1]),
-    # Table 1 and the shares of aligned and unknown singers
+    # Table 1 and the share of aligned singers
     num(name = c("n_masc", "n_masc_male", "n_masc_female", "n_masc_unknown",
                  "n_fem", "n_fem_male", "n_fem_female", "n_fem_unknown",
                  "n_aligned"),
@@ -1442,16 +1433,15 @@ if (case_study == 1) {
                   n_cell["Feminine", "Female"], n_unknown[["Feminine"]],
                   n_cell["Masculine", "Male"] + n_cell["Feminine", "Female"]),
         digits = 0),
-    num(name = c("pct_masc_male", "pct_fem_female", "pct_aligned"),
-        value = 100 * c(n_cell["Masculine", "Male"] / n_gender[["Masculine"]],
-                        n_cell["Feminine", "Female"] / n_gender[["Feminine"]],
-                        (n_cell["Masculine", "Male"] +
-                           n_cell["Feminine", "Female"]) / sum(known)),
-        digits = 2),
-    num(name = c("pct_unknown_lo", "pct_unknown_hi"),
-        value = c(floor(min(100 * n_unknown / n_gender)),
-                  ceiling(max(100 * n_unknown / n_gender))),
+    num(name = c("n_singers_masc_female", "n_singers_masc_male",
+                 "n_singers_fem_female", "n_singers_fem_male"),
+        value = c(n_sing["Masculine", "Female"], n_sing["Masculine", "Male"],
+                  n_sing["Feminine", "Female"], n_sing["Feminine", "Male"]),
         digits = 0),
+    num(name = "pct_aligned",
+        value = 100 * (n_cell["Masculine", "Male"] +
+                         n_cell["Feminine", "Female"]) / sum(known),
+        digits = 2),
     # Table 2, one row per character
     num(name = paste0("char_", tolower(table2$Character), "_female_ratio"),
         value = table2$female_ratio, digits = 2),
@@ -1466,47 +1456,15 @@ if (case_study == 1) {
         value = cor(df_all$PartSop_AverageDuration,
                     df_all$PartSop_Spe_avg_abs_step_0.25,
                     use = "pairwise.complete.obs"),
-        digits = 2),
-    # Values of the two arias, two of them also to two decimals for the prose
-    num(name = ex_grid$name, value = ex_grid$value, digits = ex_grid$digits),
-    num(name = paste0(ex_grid$name[ex_grid$digits == 4], "_r2"),
-        value = ex_grid$value[ex_grid$digits == 4], digits = 2)
+        digits = 2)
   )
 
 }
 
-# Numbers of Case study 3
-if (case_study == 3) {
-
-  # Distance between the two arias in AbsoluteIntervallicTrimRatio,
-  # in standard deviations of the feature in this case study.
-  trim <- df_all$PartSop_AbsoluteIntervallicTrimRatio[
-    df_all$AriaId %in% c("2180", "1160")]
-  stopifnot(length(trim) == 2)
-  numbers <- bind_rows(
-    numbers,
-    num(name = "ex_trimratio_sd_diff",
-        value = abs(diff(trim)) /
-          sd_of("PartSop_AbsoluteIntervallicTrimRatio"),
-        digits = 1)
-  )
-
-}
-
-# Write the numbers of this pass, then rebuild paper_numbers.csv and
-# paper_numbers.tex from the numbers of every pass written so far: after the
-# last pass of case_studies.sh, they hold the numbers of all case studies.
-dir.create("results/paper_numbers", showWarnings = FALSE, recursive = TRUE)
-write.csv(numbers, paste0("results/paper_numbers/paper_numbers_cs",
-                          case_study, ".csv"),
-          row.names = FALSE)
-paper_numbers <- list.files("results/paper_numbers", full.names = TRUE,
-                            pattern = "^paper_numbers_cs[0-9]+\\.csv$") |>
-  lapply(read.csv, colClasses = c("character", "numeric", "character")) |>
-  bind_rows()
-write.csv(paper_numbers, "paper_numbers.csv", row.names = FALSE)
-write_paper_macros(numbers = paper_numbers, file = "paper_numbers.tex")
-paper_numbers |>
+# Write the numbers in long format and as the macros of paper_numbers.tex
+write.csv(numbers, "paper_numbers.csv", row.names = FALSE)
+write_paper_macros(numbers = numbers, file = "paper_numbers.tex")
+numbers |>
   head(10) |>
   kable()
 ```
