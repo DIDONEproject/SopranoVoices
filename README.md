@@ -6,7 +6,7 @@ Repository reproducing the case studies from the paper:
 
 ## Data
 
-The data source is `extraction_2026_11_21_full_aria_unfolded_soprano_1899.csv` (version 3.0 of the Zenodo deposit): the 1,899 soprano arias of the five dramas and of the three texts imported into their productions, with 33 metadata columns (`AriaId`, `AriaName`, `AriaOpera`, `Character`, `Gender`, `Composer`, `Year`, `Singer`, `Sex`, and further contextual descriptors) and the 456 principal-soprano `musif` features (`PartSop_*`). The dataset is deposited on Zenodo under [10.5281/zenodo.25375782](https://doi.org/10.5281/zenodo.25375782) (CC BY 4.0) and is cited as:
+The data source is `extraction_2026_12_30_full_aria_unfolded_soprano_1899.csv` (version 3.0 of the Zenodo deposit): the 1,899 soprano arias of the five dramas and of the three texts imported into their productions, with 33 metadata columns (`AriaId`, `AriaName`, `AriaOpera`, `Character`, `Gender`, `Composer`, `Year`, `Singer`, `Sex`, and further contextual descriptors) and the 456 principal-soprano `musif` features (`PartSop_*`). The dataset is deposited on Zenodo under [10.5281/zenodo.25375782](https://doi.org/10.5281/zenodo.25375782) (CC BY 4.0) and is cited as:
 
 > Llorens, A., García-Portugués, E., Vaquero, C., and Torrente, Á. (2026). *Soprano voices in opera seria: dataset of musical features and metadata for 1,899 arias* (Version 3.0) [Data set]. Zenodo. <https://doi.org/10.5281/zenodo.25375782>
 
