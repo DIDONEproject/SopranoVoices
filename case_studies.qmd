@@ -1194,6 +1194,8 @@ plot_RL <- ggplot(ci_df, aes(x = term, y = pct_change,
   geom_pointrange() +
   geom_hline(yintercept = 0, linetype = 2) +
   coord_flip() +
+  # Feature names without the opening PartSop_, as in the text and plot_rl_2
+  scale_x_discrete(labels = function(x) sub("^PartSop_", "", x)) +
   labs(
     x = NULL,
     y = "Percent change in odds (per 1-SD increase in each predictor)"
@@ -1377,42 +1379,42 @@ cs2_seeds |>
 
 ```{r, cs2-coef-plot}
 #| fig.width: 7.5
-#| fig.height: 6.5
-# Two panels in the style of plot_rl_1: all the slopes, since few intervals
-# exclude zero; filled points mark those that do.
-plot_cs2 <- function(f, title) {
+#| fig.height: 3
+# As in plot_rl_1, only the slopes whose Bonferroni-corrected interval
+# excludes zero, ordered by effect size, with one facet per gender of role
+plot_cs2_df <- function(ci_masc, ci_fem) {
 
-  ci <- f$ci |>
-    filter(term != "(Intercept)") |>
+  bind_rows(
+    ci_masc |> mutate(role = "Masculine roles"),
+    ci_fem |> mutate(role = "Feminine roles")
+  ) |>
+    filter(term != "(Intercept)", as.logical(sig)) |>
     mutate(term = sub("^PartSop_", "", term),
-           term = factor(term, levels = term[order(pct_change)]))
-  ggplot(ci, aes(y = term, x = pct_change, xmin = pct_low, xmax = pct_up)) +
-    geom_vline(xintercept = 0, linetype = 2) +
-    geom_pointrange(aes(colour = sig, shape = sig), fill = "white",
-                    size = 0.3) +
-    scale_colour_manual(values = c("TRUE" = "black", "FALSE" = "grey50"),
-                        guide = "none") +
-    scale_shape_manual(values = c("TRUE" = 16, "FALSE" = 21), guide = "none") +
-    labs(title = title, y = NULL, x = NULL) +
-    theme_bw() +
-    theme(axis.text.y = element_text(size = 7),
-          plot.title = element_text(size = 10))
+           term = reorder(term, pct_change),
+           role = factor(role, levels = c("Masculine roles",
+                                          "Feminine roles")))
 
 }
-plot_RL_2 <- patchwork::wrap_plots(
-  plot_cs2(cs2$masculine, "Masculine roles"),
-  plot_cs2(cs2$feminine, "Feminine roles"),
-  nrow = 1
-) +
-  patchwork::plot_annotation(
-    caption = "Percent change in odds (per 1-SD increase in each predictor)",
-    theme = theme(plot.caption = element_text(hjust = 0.5, size = 11))
-  )
+plot_cs2 <- function(df) {
+
+  ggplot(df, aes(y = term, x = pct_change, xmin = pct_low, xmax = pct_up)) +
+    geom_pointrange() +
+    geom_vline(xintercept = 0, linetype = 2) +
+    facet_grid(rows = vars(role), scales = "free_y", space = "free_y") +
+    labs(
+      y = NULL,
+      x = "Percent change in odds (per 1-SD increase in each predictor)"
+    ) +
+    theme_bw() +
+    theme(strip.text.y = element_text(angle = 0))
+
+}
+plot_RL_2 <- plot_cs2(plot_cs2_df(cs2$masculine$ci, cs2$feminine$ci))
 plot_RL_2
 
 # Save plot
 ggsave(filename = "plots/plot_rl_2.png", plot = plot_RL_2, width = 7.5,
-       height = 6.5, dpi = 300)
+       height = 3, dpi = 300)
 ```
 
 # Case study 2: rank of the role
