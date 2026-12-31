@@ -1294,6 +1294,503 @@ write.csv(ci_cov, "results/final_model/ci_cov_case_study_1.csv",
           row.names = FALSE)
 ```
 
+# Case study 2: ridge fits within each gender of role
+
+```{r, cs2-ridge-fits}
+# Ridge fitted to all the arias of each gender of role with a known singer,
+# the singer's sex as target. The one standard error rule gives the
+# intercept-only fit (grouped cross-validation above), so the penalty is
+# lambda.min, as in the permutation tests, selected by 10-fold
+# cross-validation with singer folds stratified by sex, built as the inner
+# folds of the grouped cross-validation. The recipe is trained on the arias of
+# the subset, and the intervals are Bonferroni-corrected over its slopes, as in
+# Case study 1.
+cs2_fit <- function(a, seed = 42) {
+
+  keep <- rows[[a]]
+  d <- combined[keep, ]
+  d$y <- droplevels(target(a)[keep])
+  prep_a <- prep(preprocess_recipe(data = d))
+  X <- bake(prep_a, new_data = NULL) |>
+    select(-y) |>
+    as.matrix()
+  set.seed(seed)
+  foldid <- group_folds(g = groups$singer[keep], y = d$y)
+  cv <- cv.glmnet(x = X, y = d$y, family = "binomial", alpha = 0,
+                  foldid = foldid)
+  ci <- logistic_ridge_ci(X = X, beta_hat = coef(cv, s = cv$lambda.min),
+                          lambda = nrow(X) * cv$lambda.min / 2,
+                          level = level, m = ncol(X)) |>
+    mutate(pct_change = (exp(estimate) - 1) * 100,
+           pct_low = (exp(ci_low) - 1) * 100,
+           pct_up = (exp(ci_up) - 1) * 100,
+           sig = term != "(Intercept)" & sign(ci_low * ci_up) > 0)
+  list(keep = keep, y = d$y, prep = prep_a, X = X, cv = cv, ci = ci)
+
+}
+roles <- c(masculine = "masculine", feminine = "feminine")
+cs2 <- lapply(roles, cs2_fit)
+
+# lambda.min lies inside the path, not at its largest (intercept-only) or
+# smallest value
+stopifnot(sapply(cs2, function(f) {
+  i <- match(f$cv$lambda.min, f$cv$lambda)
+  i > 1 && i < length(f$cv$lambda)
+}))
+
+# Save the slopes, and list the significant ones
+dir.create("results/case_study_2", showWarnings = FALSE, recursive = TRUE)
+for (a in roles) {
+
+  write.csv(cs2[[a]]$ci, paste0("results/case_study_2/ci_", a, ".csv"),
+            row.names = FALSE)
+
+}
+lapply(cs2, function(f) {
+  f$ci |>
+    filter(term != "(Intercept)") |>
+    arrange(desc(abs(z_value))) |>
+    select(term, pct_change, pct_low, pct_up, p_value_adj, sig) |>
+    head(10)
+})
+
+# Sensitivity to the assignment of the singers to the folds that select
+# lambda.min: the significant slopes under 20 assignments
+n_seeds_cs2 <- 20
+cs2_seeds <- bind_rows(lapply(roles, function(a) {
+
+  bind_rows(lapply(seq_len(n_seeds_cs2), function(s) {
+
+    f <- cs2_fit(a, seed = s)
+    tibble(analysis = a, seed = s, lambda_min = f$cv$lambda.min / 2,
+           n_sig = sum(f$ci$sig), sig_terms = paste(f$ci$term[f$ci$sig],
+                                                    collapse = ";"))
+
+  }))
+
+}))
+write.csv(cs2_seeds, "results/case_study_2/seed_sensitivity.csv",
+          row.names = FALSE)
+cs2_seeds |>
+  kable(digits = 3)
+```
+
+```{r, cs2-coef-plot}
+#| fig.width: 7.5
+#| fig.height: 6.5
+# Two panels in the style of plot_rl_1: all the slopes, since few intervals
+# exclude zero; filled points mark those that do.
+plot_cs2 <- function(f, title) {
+
+  ci <- f$ci |>
+    filter(term != "(Intercept)") |>
+    mutate(term = sub("^PartSop_", "", term),
+           term = factor(term, levels = term[order(pct_change)]))
+  ggplot(ci, aes(y = term, x = pct_change, xmin = pct_low, xmax = pct_up)) +
+    geom_vline(xintercept = 0, linetype = 2) +
+    geom_pointrange(aes(colour = sig, shape = sig), fill = "white",
+                    size = 0.3) +
+    scale_colour_manual(values = c("TRUE" = "black", "FALSE" = "grey50"),
+                        guide = "none") +
+    scale_shape_manual(values = c("TRUE" = 16, "FALSE" = 21), guide = "none") +
+    labs(title = title, y = NULL, x = NULL) +
+    theme_bw() +
+    theme(axis.text.y = element_text(size = 7),
+          plot.title = element_text(size = 10))
+
+}
+plot_RL_2 <- patchwork::wrap_plots(
+  plot_cs2(cs2$masculine, "Masculine roles"),
+  plot_cs2(cs2$feminine, "Feminine roles"),
+  nrow = 1
+) +
+  patchwork::plot_annotation(
+    caption = "Percent change in odds (per 1-SD increase in each predictor)",
+    theme = theme(plot.caption = element_text(hjust = 0.5, size = 11))
+  )
+plot_RL_2
+
+# Save plot
+ggsave(filename = "plots/plot_rl_2.png", plot = plot_RL_2, width = 7.5,
+       height = 6.5, dpi = 300)
+```
+
+# Case study 2: rank of the role
+
+```{r, cs2-rank-check}
+# Rank of the role, coded as in the covariates of Case study 1 (rank_tier),
+# by sex of the singer within each gender of role. Women sang few primo uomo
+# roles, whereas the shares of prima donna roles of women and male sopranos
+# are similar (and the three other feminine arias are all by women, which
+# would separate the classes), so the rank is checked within masculine roles.
+rank_levels <- c("other", "primo", "secondo")
+lapply(roles, function(a) table(rank = rank_tier[rows[[a]]],
+                                sex = groups$sex[rows[[a]]]))
+
+# Rank dummies of the arias keep (reference: other roles)
+rank_z <- function(keep) {
+
+  z <- model.matrix(~ factor(rank_tier[keep], levels = rank_levels))[, -1,
+                                                                    drop = FALSE]
+  colnames(z) <- paste0("rank_", rank_levels[-1])
+  z
+
+}
+
+# Held-out AUC of each singer fold, as in cv_auc() (same folds for the same
+# seed), for three models: the rank alone (unpenalized logistic regression),
+# the features alone (ridge, as in cv_auc()), and the rank and the features
+# (ridge with the rank unpenalized).
+cv_auc_rank <- function(data, g, Z, seed,
+                        model = c("rank", "ridge", "ridge_rank"),
+                        s = "lambda.min") {
+
+  model <- match.arg(model)
+  set.seed(seed)
+  make_folds <- function(i) group_folds(g = g[i], y = data$y[i])
+  fold <- make_folds(seq_len(nrow(data)))
+  sapply(sort(unique(fold)), function(f) {
+
+    in_train <- fold != f
+    prep_f <- prep(preprocess_recipe(data = data[in_train, ]))
+    X_train <- bake(prep_f, new_data = NULL) |>
+      select(-y) |>
+      as.matrix()
+    X_test <- bake(prep_f, new_data = data[!in_train, ]) |>
+      select(-y) |>
+      as.matrix()
+
+    # Inner folds drawn in every model, so that the outer folds of the
+    # following iterations, and the inner ones, match those of cv_auc()
+    inner <- make_folds(which(in_train))
+    if (model == "rank") {
+
+      fit <- glm(y ~ ., family = binomial,
+                 data = data.frame(y = data$y[in_train],
+                                   Z[in_train, , drop = FALSE]))
+      p_hat <- predict(fit, type = "response",
+                       newdata = data.frame(Z[!in_train, , drop = FALSE]))
+
+    } else {
+
+      if (model == "ridge_rank") {
+
+        X_train <- cbind(X_train, Z[in_train, , drop = FALSE])
+        X_test <- cbind(X_test, Z[!in_train, , drop = FALSE])
+
+      }
+      pf <- as.numeric(!colnames(X_train) %in% colnames(Z))
+      fit <- cv.glmnet(x = X_train, y = data$y[in_train], alpha = 0,
+                       family = "binomial", foldid = inner,
+                       penalty.factor = pf)
+      p_hat <- predict(fit, newx = X_test, s = s, type = "response")
+
+    }
+    auc_binary(data$y[!in_train], p_hat)
+
+  })
+
+}
+
+# The three models under the n_rep assignments of singer folds of the
+# grouped cross-validation, within masculine roles
+rank_runs <- expand.grid(analysis = "masculine",
+                         model = c("rank", "ridge", "ridge_rank"),
+                         seed = seq_len(n_rep), stringsAsFactors = FALSE)
+rank_auc <- parallel::mcmapply(function(a, model, seed) {
+
+  keep <- rows[[a]]
+  d <- combined[keep, ]
+  d$y <- droplevels(target(a)[keep])
+  cv_auc_rank(data = d, g = groups$singer[keep], Z = rank_z(keep),
+              seed = seed, model = model)
+
+}, rank_runs$analysis, rank_runs$model, rank_runs$seed,
+mc.cores = n_cores, mc.preschedule = FALSE, SIMPLIFY = FALSE)
+stopifnot(!sapply(rank_auc, inherits, "try-error"))
+rank_folds <- bind_rows(lapply(seq_along(rank_auc), function(i) {
+
+  tibble(rank_runs[i, ], fold = seq_along(rank_auc[[i]]),
+         auc = rank_auc[[i]])
+
+}))
+
+# Mean AUC of each model; the features-alone ridge reproduces the lambda.min
+# AUCs of the grouped cross-validation
+rank_summary <- rank_folds |>
+  group_by(analysis, model) |>
+  summarise(auc = mean(auc), .groups = "drop")
+stopifnot(all.equal(
+  rank_summary$auc[rank_summary$model == "ridge"],
+  cv_summary$auc[match(paste(rank_summary$analysis[rank_summary$model ==
+                                                     "ridge"], "lambda.min"),
+                       paste(cv_summary$analysis, cv_summary$s))]))
+
+# Gain of the features over the rank alone, fold by fold
+rank_gain <- rank_folds |>
+  tidyr::pivot_wider(names_from = model, values_from = auc) |>
+  group_by(analysis) |>
+  summarise(gain = mean(ridge_rank - rank), sd_gain = sd(ridge_rank - rank),
+            n_better = sum(ridge_rank > rank), n_folds = n(),
+            .groups = "drop")
+rank_summary |>
+  kable(digits = 3)
+rank_gain |>
+  kable(digits = 3)
+write.csv(rank_folds, "results/case_study_2/rank_check_folds.csv",
+          row.names = FALSE)
+write.csv(rank_summary, "results/case_study_2/rank_check_auc.csv",
+          row.names = FALSE)
+
+# Slopes of the final ridge of masculine roles refitted with unpenalized
+# covariates Z and the features penalized as in the final ridge (as cov_ci()
+# for Case study 1): the rank alone, and the rank and the decade of the
+# setting (coded as in Case study 1).
+cs2_cov_ci <- function(f, Z) {
+
+  X_cov <- cbind(f$X, Z)
+  pen_factor <- rep(c(1, 0), c(ncol(f$X), ncol(Z)))
+  lambda_cov <- f$cv$lambda.min * ncol(f$X) / ncol(X_cov)
+  fit <- glmnet(x = X_cov, y = f$y, family = "binomial", alpha = 0,
+                penalty.factor = pen_factor,
+                lambda = lambda_cov * exp(seq(log(100), 0, length.out = 50)))
+  logistic_ridge_ci(X = X_cov, beta_hat = coef(fit, s = lambda_cov),
+                    lambda = nrow(X_cov) * f$cv$lambda.min / 2 * pen_factor,
+                    level = level, m = ncol(f$X)) |>
+    mutate(pct_change = (exp(estimate) - 1) * 100,
+           pct_low = (exp(ci_low) - 1) * 100,
+           pct_up = (exp(ci_up) - 1) * 100,
+           sig = term %in% colnames(f$X) & sign(ci_low * ci_up) > 0)
+
+}
+cs2_rank <- lapply(roles["masculine"], function(a) {
+
+  keep <- cs2[[a]]$keep
+  z_decade <- model.matrix(~ decade[keep])[, -1, drop = FALSE]
+  z_decade <- z_decade[, colSums(z_decade) > 0, drop = FALSE]
+  list(rank = cs2_cov_ci(cs2[[a]], rank_z(keep)),
+       rank_decade = cs2_cov_ci(cs2[[a]], cbind(rank_z(keep), z_decade)))
+
+})
+for (a in names(cs2_rank)) {
+
+  write.csv(cs2_rank[[a]]$rank,
+            paste0("results/case_study_2/ci_rank_", a, ".csv"),
+            row.names = FALSE)
+  write.csv(cs2_rank[[a]]$rank_decade,
+            paste0("results/case_study_2/ci_rank_decade_", a, ".csv"),
+            row.names = FALSE)
+
+}
+lapply(cs2_rank, function(r) lapply(r, function(ci) ci |>
+                                       filter(sig) |>
+                                       select(term, pct_change, pct_low,
+                                              pct_up)))
+```
+
+# Case study 2: candidate example arias
+
+```{r, cs2-examples}
+# Candidate arias for the musical examples of Case study 2 (masculine roles):
+# pairs of settings of the same aria text for the same character, one
+# premiered by a woman and one by a male soprano, in roles of the same rank,
+# ordered by the difference in the significant slopes' features, and the
+# distribution of the features discussed in the paper by sex of the singer.
+ex_features <- paste0("PartSop_", c(
+  "IntervallicKurtosis", "Ambitus", "LargestSemitonesAsc",
+  "LargestSemitonesDesc", "StepwiseMotionAll_Per", "LeapsAll_Per",
+  "VoicePresence", "HighestNoteIndex", "LowestNoteIndex",
+  "Spe_avg_abs_step_0.25", "SyllabicRatio"))
+ex_meta <- c("AriaId", "AriaLabel", "ariaTitle", "Composer", "Year", "City",
+             "Character", "RoleType", "Singer", "Sex", "PartSop_HighestNote",
+             "PartSop_LowestNote")
+masc_known <- df_all[rows$masculine, c(ex_meta, ex_features)] |>
+  mutate(rank = rank_tier[rows$masculine])
+ex_pairs <- inner_join(
+  masc_known |> filter(Sex == "Female"),
+  masc_known |> filter(Sex == "Male"),
+  by = c("AriaLabel", "Character", "rank"), suffix = c("_f", "_m"),
+  relationship = "many-to-many"
+) |>
+  mutate(kurtosis_diff = PartSop_IntervallicKurtosis_m -
+           PartSop_IntervallicKurtosis_f) |>
+  arrange(desc(kurtosis_diff))
+write.csv(ex_pairs, "results/case_study_2/example_pairs_masculine.csv",
+          row.names = FALSE)
+ex_pairs |>
+  select(AriaLabel, Character, rank, Composer_f, Year_f, Singer_f,
+         Composer_m, Year_m, Singer_m, kurtosis_diff) |>
+  head(15) |>
+  kable(digits = 2)
+
+# Distribution of the features by sex in each gender of role
+ex_dist <- bind_rows(lapply(roles, function(a) {
+
+  df_all[rows[[a]], c("Sex", ex_features)] |>
+    tidyr::pivot_longer(-Sex, names_to = "feature") |>
+    group_by(feature, Sex) |>
+    summarise(n = n(), mean = mean(value, na.rm = TRUE),
+              sd = sd(value, na.rm = TRUE),
+              q10 = quantile(value, 0.10, na.rm = TRUE),
+              q25 = quantile(value, 0.25, na.rm = TRUE),
+              median = median(value, na.rm = TRUE),
+              q75 = quantile(value, 0.75, na.rm = TRUE),
+              q90 = quantile(value, 0.90, na.rm = TRUE), .groups = "drop") |>
+    mutate(analysis = a, .before = 1)
+
+}))
+write.csv(ex_dist, "results/case_study_2/feature_distributions.csv",
+          row.names = FALSE)
+
+# Place and date of the cross-cast arias: the male sopranos in feminine roles
+# sang in Rome and Lisbon, where women were barred from the stage
+lapply(roles, function(a) {
+  cross <- rows[[a]] & ((groups$gender == "Masculine") !=
+                          (groups$sex == "Male"))
+  list(city = sort(table(df_all$City[cross]), decreasing = TRUE),
+       year = summary(df_all$Year[cross]),
+       year_aligned = summary(df_all$Year[rows[[a]] & !cross]))
+})
+```
+
+```{r, cs2-numbers}
+# Numbers of the new analyses of Case study 2, added to those of the paper in
+# the paper-numbers chunk. Slopes as percent changes in the odds of the male
+# class, oriented as in Case study 1 (increases for positive slopes, decreases
+# with the interval flipped for negative ones), named by gender of role.
+role_abbr <- c(masculine = "masc", feminine = "fem")
+cs2_odds <- function(ci, prefix) {
+
+  o <- ci |>
+    filter(term != "(Intercept)", !grepl("^rank_|^decade", term)) |>
+    mutate(feature = sub("^PartSop_", "", term),
+           sgn = sign(estimate),
+           odds = sgn * pct_change,
+           odds_lo = pmin(sgn * pct_low, sgn * pct_up),
+           odds_up = pmax(sgn * pct_low, sgn * pct_up))
+  bind_rows(
+    num(name = paste0(prefix, "odds_", o$feature), value = o$odds, digits = 2),
+    num(name = paste0(prefix, "odds_lo_", o$feature), value = o$odds_lo,
+        digits = 2),
+    num(name = paste0(prefix, "odds_up_", o$feature), value = o$odds_up,
+        digits = 2)
+  )
+
+}
+seed_counts <- cs2_seeds |>
+  tidyr::separate_rows(sig_terms, sep = ";") |>
+  filter(sig_terms != "") |>
+  count(analysis, sig_terms)
+rank_tab <- lapply(roles, function(a) table(factor(rank_tier[rows[[a]]],
+                                                   levels = rank_levels),
+                                            groups$sex[rows[[a]]]))
+cross_fem <- rows$feminine & groups$sex == "Male"
+
+# Example arias of the paper, by AriaId: Jommelli's two settings of Araspe's
+# "Già si desta la tempesta" and "Tacerò, se tu lo brami" in Didone
+# abbandonata (Rome 1747, Pasquale Potenza; Vienna 1749, Francesca
+# Barlocci), and Hasse's two settings of Megabise's "Sogna il guerrier le
+# schiere" in Artaserse (Venice 1730, Castore Antonio Castori; Naples 1760,
+# Caterina Flavis)
+ex_ids <- c(gia_rome = "0227", gia_vienna = "0218", tacero_rome = "0237",
+            tacero_vienna = "0204", sogna_venice = "2042",
+            sogna_naples = "2127")
+ex_show <- paste0("PartSop_", c("IntervallicKurtosis", "Ambitus",
+                                "LargestSemitonesAsc", "LargestSemitonesDesc",
+                                "StepwiseMotionAll_Per", "LeapsAll_Per",
+                                "VoicePresence", "HighestNoteIndex",
+                                "LowestNoteIndex"))
+ex_digits <- c(2, 0, 0, 0, 2, 2, 2, 0, 0)
+year_masc <- tapply(df_all$Year[rows$masculine],
+                    groups$sex[rows$masculine], median, na.rm = TRUE)
+
+numbers_cs2 <- bind_rows(
+  # Penalties, predictors, and significant slopes of the two final ridges
+  num(name = paste0("cs2_lambda_min_", names(roles)),
+      value = sapply(cs2, function(f) f$cv$lambda.min / 2), digits = 3),
+  num(name = paste0("cs2_n_pred_", names(roles)),
+      value = sapply(cs2, function(f) ncol(f$X)), digits = 0),
+  num(name = paste0("cs2_n_sig_", names(roles)),
+      value = sapply(cs2, function(f) sum(f$ci$sig)), digits = 0),
+  # All slopes of the two final ridges, and with the rank, and the rank and
+  # the decade, as unpenalized covariates
+  bind_rows(lapply(names(roles), function(a) {
+    cs2_odds(cs2[[a]]$ci, paste0("cs2_", role_abbr[[a]], "_"))
+  })),
+  bind_rows(lapply(names(cs2_rank), function(a) {
+    bind_rows(cs2_odds(cs2_rank[[a]]$rank,
+                       paste0("cs2_", role_abbr[[a]], "_rank_")),
+              cs2_odds(cs2_rank[[a]]$rank_decade,
+                       paste0("cs2_", role_abbr[[a]], "_rankdec_")))
+  })),
+  num(name = paste0("cs2_n_sig_rank_", names(cs2_rank)),
+      value = sapply(cs2_rank, function(r) sum(r$rank$sig)), digits = 0),
+  num(name = paste0("cs2_n_sig_rankdec_", names(cs2_rank)),
+      value = sapply(cs2_rank, function(r) sum(r$rank_decade$sig)),
+      digits = 0),
+  # Fold assignments in which each slope is significant, out of n_seeds_cs2
+  num(name = "cs2_n_seeds", value = n_seeds_cs2, digits = 0),
+  num(name = paste0("cs2_n_seeds_sig_", role_abbr[seed_counts$analysis], "_",
+                    sub("^PartSop_", "", seed_counts$sig_terms)),
+      value = seed_counts$n, digits = 0),
+  # Rank check: mean AUC of the rank alone and of the rank with the features,
+  # and the gain of the latter fold by fold
+  num(name = paste0("cs2_auc_cv_", rank_summary$model, "_",
+                    rank_summary$analysis),
+      value = rank_summary$auc, digits = 3),
+  num(name = paste0("cs2_auc_gain_rank_", rank_gain$analysis),
+      value = rank_gain$gain, digits = 3),
+  num(name = paste0("cs2_n_folds_better_rank_", rank_gain$analysis),
+      value = rank_gain$n_better, digits = 0),
+  num(name = "cs2_n_folds_rank", value = rank_gain$n_folds[1], digits = 0),
+  # Arias by rank and sex within each gender of role
+  bind_rows(lapply(names(roles), function(a) {
+    tab <- rank_tab[[a]]
+    num(name = paste0("cs2_n_", role_abbr[[a]], "_",
+                      tolower(rep(colnames(tab), each = nrow(tab))), "_",
+                      rep(rownames(tab), ncol(tab))),
+        value = as.vector(tab), digits = 0)
+  })),
+  num(name = c("cs2_pct_masc_female_primo", "cs2_pct_masc_male_primo",
+               "cs2_pct_fem_female_primo", "cs2_pct_fem_male_primo"),
+      value = 100 * c(rank_tab$masculine["primo", c("Female", "Male")] /
+                        colSums(rank_tab$masculine)[c("Female", "Male")],
+                      rank_tab$feminine["primo", c("Female", "Male")] /
+                        colSums(rank_tab$feminine)[c("Female", "Male")]),
+      digits = 1),
+  # Places of the male sopranos in feminine roles, and the median year of
+  # the arias of masculine roles by sex
+  num(name = c("cs2_n_fem_male_rome", "cs2_n_fem_male_lisbon"),
+      value = c(sum(df_all$City[cross_fem] == "Rome"),
+                sum(df_all$City[cross_fem] == "Lisbon")), digits = 0),
+  num(name = c("cs2_year_median_masc_female", "cs2_year_median_masc_male"),
+      value = year_masc[c("Female", "Male")], digits = 0, big_mark = ""),
+  # Medians of the features by sex within each gender of role
+  ex_dist |>
+    filter(feature %in% paste0("PartSop_", c("IntervallicKurtosis",
+                                             "VoicePresence"))) |>
+    with(num(name = paste0("cs2_median_", role_abbr[analysis], "_",
+                           tolower(Sex), "_", sub("^PartSop_", "", feature)),
+             value = median, digits = 2)),
+  # Feature values of the example arias
+  bind_rows(lapply(names(ex_ids), function(k) {
+    x <- df_all[as.character(df_all$AriaId) == ex_ids[[k]], ]
+    stopifnot(nrow(x) == 1)
+    bind_rows(
+      num(name = paste0("cs2_ex_", k, "_", sub("^PartSop_", "", ex_show)),
+          value = unlist(x[ex_show]), digits = ex_digits),
+      # Size of the largest descending leap, without its sign
+      num(name = paste0("cs2_ex_", k, "_LargestSemitonesDesc_abs"),
+          value = abs(x$PartSop_LargestSemitonesDesc), digits = 0))
+  })),
+  # The slope of IntervallicKurtosis in the final ridge of Case study 1
+  cs2_odds(ci_df_all |>
+             filter(term == "PartSop_IntervallicKurtosis"), "cs1_")
+)
+numbers_cs2 |>
+  kable()
+```
+
 # Numbers for the paper
 
 ```{r, paper-numbers}
@@ -1530,6 +2027,9 @@ numbers <- bind_rows(
                   use = "pairwise.complete.obs"),
       digits = 2)
 )
+
+# Numbers of the new analyses of Case study 2 (chunk cs2-numbers)
+numbers <- bind_rows(numbers, numbers_cs2)
 
 # Write the numbers in long format and as the macros of paper_numbers.tex
 write.csv(numbers, "paper_numbers.csv", row.names = FALSE)
