@@ -86,7 +86,7 @@ auc_binary <- function(y, p_hat) {
 # beta_hat: vector of coefficients (length p + 1), intercept first
 # lambda: penalty parameter in "theory" scale: (X'X + 2 * lambda * I)
 #         If the input of lambda is that from glmnet, then set
-#         lambda = n * lambda_glmnet / 2
+#         lambda = n * lambda_glmnet / 2. A vector gives one value per slope.
 # level: confidence level, default 0.95
 # m: Bonferroni family size for the slope intervals; NULL (default) gives
 #    marginal intervals. The intercept is not a tested hypothesis and always
@@ -115,7 +115,7 @@ logistic_ridge_ci <- function(X, beta_hat, lambda, level = 0.95, m = NULL) {
   # with the 2 * lambda ridge penalty and the intercept unpenalized.
   # crossprod(X1 * sqrt(w_hat)) avoids the dense n x n weight matrix.
   XtWX <- crossprod(X1 * sqrt(w_hat))
-  pen <- diag(c(0, rep(2 * lambda, p)))
+  pen <- diag(c(0, rep_len(2 * lambda, p)))
   XtWX_lambda_inv <- solve(XtWX + pen)
   asymp_var <- XtWX_lambda_inv %*% XtWX %*% XtWX_lambda_inv
 
@@ -417,51 +417,51 @@ test <- testing(split_obj)
 # Two-panel boxplots of the arias' vocal ranges: highest and lowest notes by
 # premiering singer's sex (arias with a known singer) and by character gender
 # (all arias).
-  make_ranges <- function(data, group, panel) {
-    bind_rows(
-      tibble(group = group, note = "Highest notes",
-             index = data$PartSop_HighestNoteIndex),
-      tibble(group = group, note = "Lowest notes",
-             index = data$PartSop_LowestNoteIndex)
-    ) |>
-      mutate(panel = panel)
-  }
-  singers <- df_all |> filter(!is.na(Sex))
-  ranges_df <- bind_rows(
-    make_ranges(singers, as.character(singers$Sex), "Singer"),
-    make_ranges(df_all, as.character(df_all$Gender), "Character")
+make_ranges <- function(data, group, panel) {
+  bind_rows(
+    tibble(group = group, note = "Highest notes",
+           index = data$PartSop_HighestNoteIndex),
+    tibble(group = group, note = "Lowest notes",
+           index = data$PartSop_LowestNoteIndex)
   ) |>
-    mutate(panel = factor(panel, levels = c("Singer", "Character")))
+    mutate(panel = panel)
+}
+singers <- df_all |> filter(!is.na(Sex))
+ranges_df <- bind_rows(
+  make_ranges(singers, as.character(singers$Sex), "Singer"),
+  make_ranges(df_all, as.character(df_all$Gender), "Character")
+) |>
+  mutate(panel = factor(panel, levels = c("Singer", "Character")))
 
-  # C-note axis: note index 60 = C4, so octave number = index / 12 - 1
-  c_breaks <- seq(48, 96, by = 12)
-  plot_ranges <- ggplot(ranges_df, aes(x = group, y = index, fill = note)) +
-    geom_boxplot(outlier.shape = 1, outlier.size = 0.8) +
-    facet_wrap(~ panel, scales = "free_x", strip.position = "bottom") +
-    scale_fill_manual(values = c("Highest notes" = "grey35",
-                                 "Lowest notes" = "grey85")) +
-    scale_y_continuous(breaks = c_breaks,
-                       labels = paste0("C", c_breaks / 12 - 1),
-                       limits = c(48, 96)) +
-    labs(x = NULL, y = "Note", fill = NULL) +
-    theme_bw() +
-    theme(strip.placement = "outside",
-          strip.background = element_blank(),
-          axis.text.x = element_text(angle = 45, hjust = 1),
-          legend.position = c(0.998, 0.995),
-          legend.justification = c(1, 1),
-          legend.key.size = grid::unit(0.85, "lines"),
-          legend.text = element_text(size = 8),
-          # Careful with randomForest::margin()
-          legend.margin = ggplot2::margin(1, 3, 1, 1),
-          legend.background = element_rect(fill = "white", colour = "grey60",
-                                           linewidth = 0.3))
-  plot_ranges
+# C-note axis: note index 60 = C4, so octave number = index / 12 - 1
+c_breaks <- seq(48, 96, by = 12)
+plot_ranges <- ggplot(ranges_df, aes(x = group, y = index, fill = note)) +
+  geom_boxplot(outlier.shape = 1, outlier.size = 0.8) +
+  facet_wrap(~ panel, scales = "free_x", strip.position = "bottom") +
+  scale_fill_manual(values = c("Highest notes" = "grey35",
+                               "Lowest notes" = "grey85")) +
+  scale_y_continuous(breaks = c_breaks,
+                     labels = paste0("C", c_breaks / 12 - 1),
+                     limits = c(48, 96)) +
+  labs(x = NULL, y = "Note", fill = NULL) +
+  theme_bw() +
+  theme(strip.placement = "outside",
+        strip.background = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = c(0.998, 0.995),
+        legend.justification = c(1, 1),
+        legend.key.size = grid::unit(0.85, "lines"),
+        legend.text = element_text(size = 8),
+        # Careful with randomForest::margin()
+        legend.margin = ggplot2::margin(1, 3, 1, 1),
+        legend.background = element_rect(fill = "white", colour = "grey60",
+                                         linewidth = 0.3))
+plot_ranges
 
-  # Save plot
-  dir.create("plots", showWarnings = FALSE, recursive = TRUE)
-  ggsave("plots/singers_vs_characters_ranges.png", plot = plot_ranges,
-         width = 7.5, height = 2.9, dpi = 300, bg = "white")
+# Save plot
+dir.create("plots", showWarnings = FALSE, recursive = TRUE)
+ggsave("plots/singers_vs_characters_ranges.png", plot = plot_ranges,
+       width = 7.5, height = 2.9, dpi = 300, bg = "white")
 ```
 
 # Dataset summary tables
@@ -469,41 +469,41 @@ test <- testing(split_obj)
 ```{r, dataset-summary}
 # Sources for the corpus-description tables of the paper: character gender vs.
 # premiering singer's sex (Table 1) and the per-character breakdown (Table 2).
-  dir.create("results/dataset_summary", showWarnings = FALSE, recursive = TRUE)
+dir.create("results/dataset_summary", showWarnings = FALSE, recursive = TRUE)
 
-  # Table 1: distribution of arias by character gender and singer sex
-  singer_col <- factor(
-    ifelse(is.na(df_all$Sex), "Unknown singers",
-           paste(df_all$Sex, "singers")),
-    levels = c("Male singers", "Female singers", "Unknown singers")
-  )
-  table1 <- as.data.frame.matrix(table(df_all$Gender, singer_col)) |>
-    rownames_to_column("Gender")
-  write.csv(table1, "results/dataset_summary/table1_distribution.csv",
-            row.names = FALSE)
-  table1 |>
-    kable()
+# Table 1: distribution of arias by character gender and singer sex
+singer_col <- factor(
+  ifelse(is.na(df_all$Sex), "Unknown singers",
+         paste(df_all$Sex, "singers")),
+  levels = c("Male singers", "Female singers", "Unknown singers")
+)
+table1 <- as.data.frame.matrix(table(df_all$Gender, singer_col)) |>
+  rownames_to_column("Gender")
+write.csv(table1, "results/dataset_summary/table1_distribution.csv",
+          row.names = FALSE)
+table1 |>
+  kable()
 
-  # Table 2: per-character singer-sex breakdown
-  table2 <- df_all |>
-    group_by(Character) |>
-    summarise(
-      Gender = first(Gender),
-      female_ratio = ifelse(sum(!is.na(Sex)) > 0,
-                            sum(Sex == "Female", na.rm = TRUE) /
-                              sum(!is.na(Sex)), NA),
-      male_ratio = ifelse(sum(!is.na(Sex)) > 0,
-                          sum(Sex == "Male", na.rm = TRUE) /
+# Table 2: per-character singer-sex breakdown
+table2 <- df_all |>
+  group_by(Character) |>
+  summarise(
+    Gender = first(Gender),
+    female_ratio = ifelse(sum(!is.na(Sex)) > 0,
+                          sum(Sex == "Female", na.rm = TRUE) /
                             sum(!is.na(Sex)), NA),
-      known = sum(!is.na(Sex)),
-      total = n(),
-      .groups = "drop"
-    ) |>
-    arrange(desc(known), desc(total))
-  write.csv(table2, "results/dataset_summary/table2_characters.csv",
-            row.names = FALSE)
-  table2 |>
-    kable(digits = 2)
+    male_ratio = ifelse(sum(!is.na(Sex)) > 0,
+                        sum(Sex == "Male", na.rm = TRUE) /
+                          sum(!is.na(Sex)), NA),
+    known = sum(!is.na(Sex)),
+    total = n(),
+    .groups = "drop"
+  ) |>
+  arrange(desc(known), desc(total))
+write.csv(table2, "results/dataset_summary/table2_characters.csv",
+          row.names = FALSE)
+table2 |>
+  kable(digits = 2)
 ```
 
 ```{r, recipes-subset}
@@ -1029,7 +1029,7 @@ target <- function(a) {
 
 # Analyses, kinds of folds ("random": single arias), models, and penalties.
 # Within each gender of role, the one standard error rule gives the
-# intercept-only fit in every fold, so lambda.min is also reported.
+# intercept-only fit in almost every fold, so lambda.min is also reported.
 analyses <- tribble(
   ~analysis,   ~folds,      ~model,  ~s,
   "all",       "random",    "ridge", "lambda.1se",
@@ -1196,8 +1196,7 @@ plot_RL <- ggplot(ci_df, aes(x = term, y = pct_change,
   coord_flip() +
   labs(
     x = NULL,
-    y = paste0("Percent change in odds (per 1-SD increase in each predictor;",
-               "\ninterval-category indicators standardized as well)")
+    y = "Percent change in odds (per 1-SD increase in each predictor)"
   ) +
   theme_bw()
 plot_RL
@@ -1230,6 +1229,71 @@ write.csv(glmnet_summary,
           row.names = FALSE)
 ```
 
+# Sensitivity to covariates
+
+```{r, covariates}
+# Covariates: the rank of the role, the first affect of PassionA (affects of
+# fewer than 30 arias pooled as other, NAs as unrecorded), and the decade
+# (1790s and 1810s pooled, NAs as unknown).
+rank_tier <- case_when(
+  df_all$RoleType %in% c("Prima donna", "Primo soprano") ~ "primo",
+  df_all$RoleType %in% c("Seconda donna", "Secondo uomo") ~ "secondo",
+  .default = "other"
+)
+affect <- coalesce(sub("[;,].*", "", df_all$PassionA), "unrecorded")
+affect[table(affect)[affect] < 30] <- "other"
+decade <- coalesce(as.character(df_all$Decade), "unknown")
+decade[decade %in% c("1790s", "1810s")] <- "1790s or later"
+
+# Bonferroni intervals of the final ridge refitted with the unpenalized
+# covariates Z and the features penalized as in the final ridge. glmnet
+# rescales the penalty factors to sum to the number of columns, so its lambda
+# is that of the final ridge times ncol(all_bake_no_y) / ncol(X_cov), reached
+# along a decreasing path.
+cov_ci <- function(Z) {
+
+  X_cov <- cbind(all_bake_no_y, Z)
+  pen_factor <- rep(c(1, 0), c(ncol(all_bake_no_y), ncol(Z)))
+  lambda_cov <- cv0_all$lambda.1se * ncol(all_bake_no_y) / ncol(X_cov)
+  fit <- glmnet(x = X_cov, y = all_bake$y, family = "binomial", alpha = 0,
+                penalty.factor = pen_factor,
+                lambda = lambda_cov * exp(seq(log(100), 0, length.out = 50)))
+  return(logistic_ridge_ci(X = X_cov, beta_hat = coef(fit, s = lambda_cov),
+                           lambda = nrow(X_cov) * cv0_all$lambda.1se / 2 *
+                             pen_factor,
+                           level = level, m = ncol(all_bake_no_y)))
+
+}
+
+# Main specification, and alternatives: the rank alone, the basic passion of
+# the database instead of the affect, and the drama added
+basic <- coalesce(as.character(df_all$Basic_passion), "unrecorded")
+ci_cov <- cov_ci(model.matrix(~ rank_tier + affect + decade)[, -1])
+ci_alt <- list(
+  rank = cov_ci(model.matrix(~ rank_tier)[, -1, drop = FALSE]),
+  basic = cov_ci(model.matrix(~ rank_tier + basic + decade)[, -1]),
+  drama = cov_ci(model.matrix(~ rank_tier + affect + decade +
+                                df_all$Drama)[, -1])
+)
+
+# Number of significant slopes of the final ridge that keep their sign and
+# significance under each specification
+sig_terms <- ci_df_all |>
+  filter(term != "(Intercept)", sign(ci_low * ci_up) > 0)
+n_kept <- function(ci) {
+
+  ci <- ci[match(sig_terms$term, ci$term), ]
+  return(sum(sign(ci$ci_low * ci$ci_up) > 0 &
+               sign(ci$estimate) == sign(sig_terms$estimate)))
+
+}
+sapply(c(main = list(ci_cov), ci_alt), n_kept)
+
+# Save the covariate-adjusted slopes of the main specification
+write.csv(ci_cov, "results/final_model/ci_cov_case_study_1.csv",
+          row.names = FALSE)
+```
+
 # Numbers for the paper
 
 ```{r, paper-numbers}
@@ -1240,7 +1304,6 @@ mt <- metrics_table_combined
 models <- c(rl = "Ridge Logistic (RL)", ll = "Lasso Logistic (LL)",
             rf = "Random Forest (RF)", mc = "Majority Class (MC)")
 ind <- match(models, mt$Model)
-p_mc <- mt$pval_better_MC[ind[1:3]]
 p_rf <- mt$pval_better_RF[ind[1:2]]
 
 # Standard deviations of the final-model recipe, which turn the standardized
@@ -1262,7 +1325,10 @@ odds <- slopes_df |>
          odds = sgn * pct_change,
          odds_lo = pmin(sgn * pct_low, sgn * pct_up),
          odds_up = pmax(sgn * pct_low, sgn * pct_up),
+         own = (exp(abs(estimate)) - 1) * 100,
          sig = sign(ci_low * ci_up) > 0)
+odds_rep <- odds |>
+  filter(sig | feature == "VoicePresence")
 masc <- odds$odds[odds$sig & odds$sgn > 0]
 fem <- odds |>
   filter(sig, sgn < 0) |>
@@ -1283,6 +1349,24 @@ cv_name <- with(cv_summary,
                        c(ridge = "_rl", lasso = "_ll", rf = "_rf")[model],
                        ifelse(s == "lambda.min", "_min", "")))
 tested <- !is.na(cv_summary$p_value)
+roles_1se <- cv_summary$analysis %in% c("masculine", "feminine") &
+  cv_summary$s == "lambda.1se"
+
+# Covariate-adjusted effects of the significant features, oriented as odds
+cov_odds <- odds |>
+  filter(sig) |>
+  select(term, feature, sgn) |>
+  left_join(ci_cov, by = "term") |>
+  mutate(lo = sgn * (exp(ci_low) - 1) * 100,
+         up = sgn * (exp(ci_up) - 1) * 100,
+         odds = sgn * (exp(estimate) - 1) * 100,
+         odds_lo = pmin(lo, up),
+         odds_up = pmax(lo, up))
+
+# Missing values of the features before the preprocessing
+n_na <- colSums(is.na(df_all[selected_features]))
+write.csv(tibble(feature = names(n_na), n_missing = n_na)[n_na > 0, ],
+          "results/dataset_summary/missing_values.csv", row.names = FALSE)
 
 numbers <- bind_rows(
   # Sizes of the case study and of its split; the majority class of the
@@ -1294,24 +1378,16 @@ numbers <- bind_rows(
   num(name = paste0(cs, c("n_majority", "prop_majority")),
       value = c(max(table(df$y)), max(table(df$y)) / nrow(df)),
       digits = c(0, 2)),
-  # Model comparison table: metrics, bootstrap intervals, and p-values, the
-  # latter also to three decimals for the prose.
+  # Model comparison table: metrics, bootstrap intervals, and p-values
   num(name = paste0(cs, rep(c("acc_", "auc_", "f1_"), each = 4),
                     names(models)),
       value = c(mt$Accuracy[ind], mt$AUC[ind], mt$Macro_F1[ind])),
   num_ci(name = paste0(cs, "ci_rf_", c("rl", "ll")),
          lo = mt$ci_diff_lo_RF[ind[1:2]], up = mt$ci_diff_up_RF[ind[1:2]]),
-  num_ci(name = paste0(cs, "ci_", c("rl", "ll", "rf"), "_mc"),
-         lo = mt$ci_diff_lo_MC[ind[1:3]], up = mt$ci_diff_up_MC[ind[1:3]]),
   num_p(name = paste0(cs, "p_rf_", c("rl", "ll")), value = p_rf),
-  num_p(name = paste0(cs, "p_", c("rl", "ll", "rf"), "_mc"), value = p_mc),
-  num(name = paste0(cs, "p_rf_", c("rl", "ll"), "_r3"), value = p_rf,
-      digits = 3),
-  num(name = paste0(cs, c(paste0("p_", c("rl", "ll", "rf"), "_mc"),
-                          "p_mc_max"), "_r3"),
-      value = c(p_mc, max(p_mc)), digits = 3),
-  # Final ridge: penalty, apparent metrics, and every slope as a percent
-  # change in the odds, with its Bonferroni interval. glmnet penalizes the
+  # Final ridge: penalty, and the slopes reported in the paper (the significant
+  # ones and VoicePresence) as percent changes in the odds, with their
+  # Bonferroni intervals. glmnet penalizes the
   # mean negative log-likelihood with lambda / 2 times the squared norm, so
   # the penalty of the paper's elastic net is lambda / 2.
   num(name = paste0(cs, "lambda_onese"), value = cv0_all$lambda.1se / 2,
@@ -1319,24 +1395,22 @@ numbers <- bind_rows(
   # Predictors left by the preprocessing, on all arias and on the training set
   num(name = paste0(cs, c("n_pred_all", "n_pred_train")),
       value = c(ncol(all_bake), ncol(train_bake)) - 1, digits = 0),
-  num(name = paste0(cs, c("acc", "auc", "f1"), "_insample"),
-      value = c(acc_all_RL, auc_all_RL, f1_all_RL)),
-  num(name = paste0(cs, "odds_", odds$feature), value = odds$odds,
+  num(name = paste0(cs, "odds_", odds_rep$feature), value = odds_rep$odds,
       digits = 2),
-  num(name = paste0(cs, "odds_lo_", odds$feature), value = odds$odds_lo,
-      digits = 2),
-  num(name = paste0(cs, "odds_up_", odds$feature), value = odds$odds_up,
-      digits = 2),
-  # Masculine and feminine markers: counts, median effects, the totals
-  # without HighestNoteIndex, and the gap between the two largest feminine
-  # effects.
-  num(name = paste0(cs, c("n_sig_masc", "n_sig_fem", "fem_gap")),
-      value = c(length(masc), nrow(fem), floor(fem$odds[1] - fem$odds[2])),
-      digits = 0),
+  num(name = paste0(cs, "odds_lo_", odds_rep$feature),
+      value = odds_rep$odds_lo, digits = 2),
+  num(name = paste0(cs, "odds_up_", odds_rep$feature),
+      value = odds_rep$odds_up, digits = 2),
+  # Masculine and feminine markers: count of the former, the gap between the
+  # two largest feminine effects, and the median effects and the totals
+  # without HighestNoteIndex as increases in the odds of the class each feature
+  # marks, so that both classes are on the same scale.
+  num(name = paste0(cs, c("n_sig_masc", "fem_gap")),
+      value = c(length(masc), floor(fem$odds[1] - fem$odds[2])), digits = 0),
   num(name = paste0(cs, c("median_masc", "median_fem")),
-      value = c(median(masc), median(fem$odds)), digits = 2),
+      value = c(median(masc), median(fem$own)), digits = 2),
   num(name = paste0(cs, c("total_masc", "total_fem_nohigh")),
-      value = c(sum(masc), sum(fem$odds[fem$feature != "HighestNoteIndex"])),
+      value = c(sum(masc), sum(fem$own[fem$feature != "HighestNoteIndex"])),
       digits = 1),
   # Percent change in the masculine odds per semitone: lowering the lowest
   # note at a fixed highest note (one more semitone of ambitus), and raising
@@ -1347,92 +1421,115 @@ numbers <- bind_rows(
                 100 * (1 - exp(beta_of("HighestNoteIndex") /
                                  sd_of("PartSop_HighestNoteIndex")))),
       digits = 2),
+  # Covariate-adjusted effects of the significant features, and how many keep
+  # their sign and significance under each specification.
+  num(name = paste0(cs, "odds_cov_", cov_odds$feature), value = cov_odds$odds,
+      digits = 2),
+  num(name = paste0(cs, "odds_lo_cov_", cov_odds$feature),
+      value = cov_odds$odds_lo, digits = 2),
+  num(name = paste0(cs, "odds_up_cov_", cov_odds$feature),
+      value = cov_odds$odds_up, digits = 2),
+  num(name = paste0(cs, c("n_sig", "n_sig_cov_kept",
+                          paste0("n_sig_cov_kept_", names(ci_alt)))),
+      value = c(nrow(sig_terms), n_kept(ci_cov), sapply(ci_alt, n_kept)),
+      digits = 0),
+  # Features with missing values before the preprocessing, those above the 5%
+  # threshold of its missing-value filter, and the range of their missing
+  # counts.
+  num(name = c("n_features_na", "n_features_na_removed", "n_na_min",
+               "n_na_max"),
+      value = c(sum(n_na > 0), sum(n_na / nrow(df_all) > 0.05),
+                range(n_na[n_na > 0])),
+      digits = 0),
   # Grouped cross-validation and the permutation p-values
   num(name = cv_name, value = cv_summary$auc, digits = 3),
   num(name = sub("auc_cv", "perm_p", cv_name[tested]),
-      value = cv_summary$p_value[tested], digits = 3)
+      value = cv_summary$p_value[tested], digits = 3),
+  # Intercept-only ridge fits within each gender of role at lambda.1se, out of
+  # the n_rep * n_folds fits.
+  num(name = c(sub("auc_cv", "n_null", cv_name[roles_1se]), "n_cv_fits"),
+      value = c(cv_summary$n_null[roles_1se], n_rep * n_folds), digits = 0)
 )
 
 # Corpus numbers
-  n_cell <- table(df_all$Gender, df_all$Sex)
-  n_gender <- table(df_all$Gender)
-  n_unknown <- table(df_all$Gender[!known])
-  dramas <- c(ale = "Ale", did = "Did", dem = "Dem", art = "Art",
-              adr = "Adr")
-  n_imported <- sum(!df_all$AriaOpera %in% dramas)
-  words <- c("zero", "one", "two", "three", "four", "five")
+n_cell <- table(df_all$Gender, df_all$Sex)
+n_gender <- table(df_all$Gender)
+n_unknown <- table(df_all$Gender[!known])
+dramas <- c(ale = "Ale", did = "Did", dem = "Dem", art = "Art",
+            adr = "Adr")
+n_imported <- sum(!df_all$AriaOpera %in% dramas)
+words <- c("zero", "one", "two", "three", "four", "five")
 
-  # Singers by gender of role and sex, for the analyses of Case study 2
-  n_sing <- table(unique(df_all[known, c("SingerID", "Gender", "Sex")])[, -1])
+# Singers by gender of role and sex, for the analyses of Case study 2
+n_sing <- table(unique(df_all[known, c("SingerID", "Gender", "Sex")])[, -1])
 
-  numbers <- bind_rows(
-    numbers,
-    # Size, authorship, dates, and singers of the corpus
-    num(name = c("n_arias", "n_composers", "n_anonymous", "n_singers",
-                 "n_known", "n_characters", "n_features_sop", "n_features",
-                 "n_boot", "n_perm", "n_rep"),
-        value = c(nrow(df_all), nlevels(droplevels(
-                    df_all$Composer[df_all$Composer != "Unknown Composer"])),
-                  sum(df_all$Composer == "Unknown Composer"),
-                  n_distinct(df_all$Singer[known]), sum(known),
-                  nlevels(df_all$Character),
-                  length(grep("^PartSop_", colnames(df_all))),
-                  length(selected_features), B, B_perm, n_rep),
-        digits = 0),
-    # Arias of the two affects quoted in the Discussion
-    num(name = c("n_pity_fem", "n_pity_masc", "n_anger_masc", "n_anger_fem"),
-        value = c(sum(df_all$PassionA == "pity" &
-                        df_all$Gender == "Feminine", na.rm = TRUE),
-                  sum(df_all$PassionA == "pity" &
-                        df_all$Gender == "Masculine", na.rm = TRUE),
-                  sum(df_all$PassionA == "anger" &
-                        df_all$Gender == "Masculine", na.rm = TRUE),
-                  sum(df_all$PassionA == "anger" &
-                        df_all$Gender == "Feminine", na.rm = TRUE)),
-        digits = 0),
-    num(name = c("year_min", "year_max"), value = range(df_all$Year,
-                                                        na.rm = TRUE),
-        digits = 0, big_mark = ""),
-    num(name = paste0("n_arias_", names(dramas)),
-        value = sapply(dramas, function(d) sum(df_all$AriaOpera == d)),
-        digits = 0),
-    tibble(name = "n_arias_imported", value = n_imported,
-           tex = words[n_imported + 1]),
-    # Table 1 and the share of aligned singers
-    num(name = c("n_masc", "n_masc_male", "n_masc_female", "n_masc_unknown",
-                 "n_fem", "n_fem_male", "n_fem_female", "n_fem_unknown",
-                 "n_aligned"),
-        value = c(n_gender[["Masculine"]], n_cell["Masculine", "Male"],
-                  n_cell["Masculine", "Female"], n_unknown[["Masculine"]],
-                  n_gender[["Feminine"]], n_cell["Feminine", "Male"],
-                  n_cell["Feminine", "Female"], n_unknown[["Feminine"]],
-                  n_cell["Masculine", "Male"] + n_cell["Feminine", "Female"]),
-        digits = 0),
-    num(name = c("n_singers_masc_female", "n_singers_masc_male",
-                 "n_singers_fem_female", "n_singers_fem_male"),
-        value = c(n_sing["Masculine", "Female"], n_sing["Masculine", "Male"],
-                  n_sing["Feminine", "Female"], n_sing["Feminine", "Male"]),
-        digits = 0),
-    num(name = "pct_aligned",
-        value = 100 * (n_cell["Masculine", "Male"] +
-                         n_cell["Feminine", "Female"]) / sum(known),
-        digits = 2),
-    # Table 2, one row per character
-    num(name = paste0("char_", tolower(table2$Character), "_female_ratio"),
-        value = table2$female_ratio, digits = 2),
-    num(name = paste0("char_", tolower(table2$Character), "_male_ratio"),
-        value = table2$male_ratio, digits = 2),
-    num(name = paste0("char_", tolower(table2$Character), "_known"),
-        value = table2$known, digits = 0),
-    num(name = paste0("char_", tolower(table2$Character), "_total"),
-        value = table2$total, digits = 0),
-    # Correlation that makes the correlation filter drop AverageDuration
-    num(name = "cor_avgdur_spe",
-        value = cor(df_all$PartSop_AverageDuration,
-                    df_all$PartSop_Spe_avg_abs_step_0.25,
-                    use = "pairwise.complete.obs"),
-        digits = 2)
-  )
+numbers <- bind_rows(
+  numbers,
+  # Size, authorship, dates, and singers of the corpus
+  num(name = c("n_arias", "n_composers", "n_anonymous", "n_singers",
+               "n_known", "n_characters", "n_features_sop", "n_features",
+               "n_boot", "n_perm", "n_rep"),
+      value = c(nrow(df_all), nlevels(droplevels(
+                  df_all$Composer[df_all$Composer != "Unknown Composer"])),
+                sum(df_all$Composer == "Unknown Composer"),
+                n_distinct(df_all$Singer[known]), sum(known),
+                nlevels(df_all$Character),
+                length(grep("^PartSop_", colnames(df_all))),
+                length(selected_features), B, B_perm, n_rep),
+      digits = 0),
+  # Arias of the two affects quoted in the Discussion, by first-listed affect
+  # as in the covariates of S3
+  num(name = c("n_pity_fem", "n_pity_masc", "n_anger_masc", "n_anger_fem"),
+      value = table(affect, df_all$Gender)[cbind(
+        c("pity", "pity", "anger", "anger"),
+        c("Feminine", "Masculine", "Masculine", "Feminine"))],
+      digits = 0),
+  num(name = c("year_min", "year_max"), value = range(df_all$Year,
+                                                      na.rm = TRUE),
+      digits = 0, big_mark = ""),
+  num(name = paste0("n_arias_", names(dramas)),
+      value = sapply(dramas, function(d) sum(df_all$AriaOpera == d)),
+      digits = 0),
+  # Arias in the productions of Adriano in Siria, the smallest drama fold
+  num(name = "n_arias_prod_adr",
+      value = sum(df_all$Drama == "Adriano in Siria"), digits = 0),
+  tibble(name = "n_arias_imported", value = n_imported,
+         tex = words[n_imported + 1]),
+  # Table 1 and the share of aligned singers
+  num(name = c("n_masc", "n_masc_male", "n_masc_female", "n_masc_unknown",
+               "n_fem", "n_fem_male", "n_fem_female", "n_fem_unknown",
+               "n_aligned"),
+      value = c(n_gender[["Masculine"]], n_cell["Masculine", "Male"],
+                n_cell["Masculine", "Female"], n_unknown[["Masculine"]],
+                n_gender[["Feminine"]], n_cell["Feminine", "Male"],
+                n_cell["Feminine", "Female"], n_unknown[["Feminine"]],
+                n_cell["Masculine", "Male"] + n_cell["Feminine", "Female"]),
+      digits = 0),
+  num(name = c("n_singers_masc_female", "n_singers_masc_male",
+               "n_singers_fem_female", "n_singers_fem_male"),
+      value = c(n_sing["Masculine", "Female"], n_sing["Masculine", "Male"],
+                n_sing["Feminine", "Female"], n_sing["Feminine", "Male"]),
+      digits = 0),
+  num(name = "pct_aligned",
+      value = 100 * (n_cell["Masculine", "Male"] +
+                       n_cell["Feminine", "Female"]) / sum(known),
+      digits = 2),
+  # Table 2, one row per character
+  num(name = paste0("char_", tolower(table2$Character), "_female_ratio"),
+      value = table2$female_ratio, digits = 2),
+  num(name = paste0("char_", tolower(table2$Character), "_male_ratio"),
+      value = table2$male_ratio, digits = 2),
+  num(name = paste0("char_", tolower(table2$Character), "_known"),
+      value = table2$known, digits = 0),
+  num(name = paste0("char_", tolower(table2$Character), "_total"),
+      value = table2$total, digits = 0),
+  # Correlation that makes the correlation filter drop AverageDuration
+  num(name = "cor_avgdur_spe",
+      value = cor(df_all$PartSop_AverageDuration,
+                  df_all$PartSop_Spe_avg_abs_step_0.25,
+                  use = "pairwise.complete.obs"),
+      digits = 2)
+)
 
 # Write the numbers in long format and as the macros of paper_numbers.tex
 write.csv(numbers, "paper_numbers.csv", row.names = FALSE)

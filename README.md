@@ -37,7 +37,7 @@ Either route renders `case_studies.qmd` once and writes:
 | `results/dataset_summary/` | Corpus-description tables of the paper |
 | `results/case_studies/` | Test-set metrics and model comparisons |
 | `results/grouped_cv/` | AUC under random and grouped cross-validation of both case studies, with the permutation p-values (Bonferroni-corrected in Case study 2) |
-| `results/final_model/` | Ridge fit on all data (coefficient CIs; in-sample metrics for reference only) |
+| `results/final_model/` | Ridge fit on all data (coefficient CIs, also adjusted for rank, affect, and decade; in-sample metrics for reference only) |
 | `results/y_hats/` | Per-model test-set predictions |
 | `plots/` | Coefficient plot and the vocal-ranges figure |
 | `paper_numbers.tex`, `paper_numbers.csv` | Every number quoted in the paper, as one `\sv<Name>` LaTeX macro each and in long format |
