@@ -1,0 +1,14 @@
+"analysis","folds","model","s","auc","n_null","p_value"
+"aligned","character","ridge","lambda.1se",0.644271489775462,1,0.000999000999000999
+"all","character","lasso","lambda.1se",0.652885066827878,0,NA
+"all","character","rf","lambda.1se",0.652139318707253,0,NA
+"all","character","ridge","lambda.1se",0.667344036778816,0,0.000999000999000999
+"all","composer","ridge","lambda.1se",0.689391744307714,0,NA
+"all","drama","ridge","lambda.1se",0.665903494673309,0,NA
+"all","random","ridge","lambda.1se",0.687145747092414,0,NA
+"all","singer","ridge","lambda.1se",0.65637452816159,0,NA
+"feminine","singer","ridge","lambda.1se",0.5,50,NA
+"feminine","singer","ridge","lambda.min",0.591190947683881,0,0.12987012987013
+"known","singer","ridge","lambda.1se",0.642720630592425,0,NA
+"masculine","singer","ridge","lambda.1se",0.529652171985539,38,NA
+"masculine","singer","ridge","lambda.min",0.710169512550015,0,0.001998001998002
