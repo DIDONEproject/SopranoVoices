@@ -6,9 +6,9 @@ Repository reproducing the case studies from the paper:
 
 ## Data
 
-The data source is `extraction_2026_12_30_full_aria_unfolded_soprano_1899.csv` (version 3.0 of the Zenodo deposit): the 1,899 soprano arias of the five dramas and of the three texts imported into their productions, with 33 metadata columns (`AriaId`, `AriaName`, `AriaOpera`, `Character`, `Gender`, `Composer`, `Year`, `Singer`, `Sex`, and further contextual descriptors) and the 456 principal-soprano `musif` features (`PartSop_*`). The dataset is deposited on Zenodo under [10.5281/zenodo.25375782](https://doi.org/10.5281/zenodo.25375782) (CC BY 4.0) and is cited as:
+The data source is `extraction_2027_01_01_full_aria_unfolded_soprano.csv` (version 4.0 of the Zenodo deposit): the 1,898 soprano arias of the five dramas and of the three texts imported into their productions, with 34 metadata columns (`AriaId`, `AriaName`, `AriaOpera`, `Character`, `Gender`, `Composer`, `Year`, `Singer`, `Sex`, and further contextual descriptors) and the 469 principal-soprano features (`PartSop_*`): the 464 extracted with `musif` 1.5.0 and the five end-of-A vocal-demand features (`PartSop_*_EndA`) computed with `musif`'s functions on the last vocal period of the A section. The dataset is deposited on Zenodo under [10.5281/zenodo.25868183](https://doi.org/10.5281/zenodo.25868183) (CC BY 4.0) and is cited as:
 
-> Llorens, A., García-Portugués, E., Vaquero, C., and Torrente, Á. (2026). *Soprano voices in opera seria: dataset of musical features and metadata for 1,899 arias* (Version 3.0) [Data set]. Zenodo. <https://doi.org/10.5281/zenodo.25375782>
+> Llorens, A., García-Portugués, E., Vaquero, C., and Torrente, Á. (2027). *Soprano voices in opera seria: dataset of musical features and metadata for 1,898 arias* (Version 4.0) [Data set]. Zenodo. <https://doi.org/10.5281/zenodo.25868183>
 
 `case_studies.qmd` downloads the data from Zenodo the first time it is rendered, verifies its MD5 checksum, and reuses the local copy on every later run, so no manual download is needed.
 
@@ -46,4 +46,4 @@ Either route renders `case_studies.qmd` once and writes:
 
 ### Requirements
 
-R (>= 4.4), [Quarto](https://quarto.org), a LaTeX engine providing `xelatex`, and the R packages `knitr`, `dplyr`, `recipes`, `rsample`, `yardstick`, `glmnet`, `ggplot2`, `caret`, `randomForest`, `tibble` and `quarto`.
+R (>= 4.4), [Quarto](https://quarto.org), a LaTeX engine providing `xelatex`, and the R packages `knitr`, `dplyr`, `recipes`, `rsample`, `yardstick`, `glmnet`, `ggplot2`, `caret`, `randomForest`, `tibble`, `survival`, `lme4` and `quarto`.

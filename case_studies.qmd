@@ -58,6 +58,10 @@ library(ggplot2)
 library(caret)
 library(randomForest)
 library(tibble)
+# survival for the conditional logistic regression of the end-of-A fermatas
+# (its strata() must be attached; it masks only caret::cluster, not used here);
+# lme4 is called with lme4:: in the same chunk
+library(survival)
 sessionInfo()
 ```
 
@@ -327,15 +331,15 @@ write_paper_macros <- function(numbers, file) {
 # Read dataset
 
 ```{r, read-data}
-# Load the single-source dataset (Zenodo version 3.0), downloaded on first
+# Load the single-source dataset (Zenodo version 4.0), downloaded on first
 # use. The empty values in Sex (arias with no singer record) become real NAs,
 # and stringsAsFactors turns Gender/Sex into factors with alphabetical levels,
 # so the second level is the masculine/male class in every case study.
-data_file <- "extraction_2026_12_30_full_aria_unfolded_soprano_1899.csv"
-data_doi <- "10.5281/zenodo.25375782"
-data_url <- paste0("https://zenodo.org/records/25375782/files/", data_file,
+data_file <- "extraction_2027_01_01_full_aria_unfolded_soprano.csv"
+data_doi <- "10.5281/zenodo.25868183"
+data_url <- paste0("https://zenodo.org/records/25868183/files/", data_file,
                    "?download=1")
-data_md5 <- "2f114e56b50ee3adc8c816ff8aded455"
+data_md5 <- "7ba91169e71175071df21047e1673cfd"
 if (!file.exists(data_file)) {
 
   message("Downloading ", data_file, " from Zenodo (DOI ", data_doi, ")")
@@ -357,7 +361,7 @@ if (!file.exists(data_file)) {
 stopifnot(identical(unname(tools::md5sum(data_file)), data_md5))
 df_all <- read.csv(data_file, stringsAsFactors = TRUE,
                    na.strings = c("NA", ""))
-stopifnot(nrow(df_all) == 1899, ncol(df_all) == 489)
+stopifnot(nrow(df_all) == 1898, ncol(df_all) == 503)
 
 # Check the scope: the arias of the five dramas, together with the three
 # settings of texts imported from other Metastasio dramas into their
@@ -509,7 +513,7 @@ table2 |>
 ```{r, recipes-subset}
 # Feature selection is name-based (deterministic given the column names)
 selected_features <- select_sop_features(train)
-stopifnot(length(selected_features) == 73)
+stopifnot(length(selected_features) == 86)
 train <- train |>
   select(all_of(selected_features), y)
 test <- test |>
@@ -1655,6 +1659,42 @@ lapply(roles, function(a) {
 })
 ```
 
+```{r, cs2-fermatas}
+# End-of-A fermatas within masculine roles: whether the association with the
+# singer's sex follows the source, the composer, or the place instead. (1) The
+# opera versions (one source, composer, theatre, and year) with arias of both a
+# woman and a male soprano in masculine roles, by a conditional logistic
+# regression of the presence of a fermata on the singer's sex and the rank of
+# the role, stratified by version; (2) all the arias of masculine roles, by a
+# logistic regression with the rank of the role and random intercepts for the
+# composer and the city.
+ferm <- df_all[rows$masculine, ] |>
+  mutate(fermata = PartSop_Fermatas_EndA > 0,
+         male = groups$sex[rows$masculine] == "Male",
+         rank = factor(rank_tier[rows$masculine],
+                       levels = c("other", "secondo", "primo")),
+         version = as.character(idVersion),
+         composer = as.character(Composer),
+         city = as.character(City))
+ferm_v <- ferm |>
+  group_by(version) |>
+  filter(any(male), any(!male)) |>
+  ungroup()
+ferm_cl <- clogit(fermata ~ male + rank + strata(version), data = ferm_v)
+ferm_mm <- lme4::glmer(fermata ~ male + rank + (1 | composer) + (1 | city),
+                       data = ferm, family = binomial,
+                       control = lme4::glmerControl(optimizer = "bobyqa"))
+ferm_cl_coef <- summary(ferm_cl)$coefficients["maleTRUE", ]
+ferm_mm_coef <- summary(ferm_mm)$coefficients["maleTRUE", ]
+ferm_fem <- ferm |>
+  filter(!male, fermata)
+ferm_rates <- ferm_v |>
+  group_by(male) |>
+  summarise(n = n(), with = sum(fermata))
+list(version = ferm_cl_coef, mixed = ferm_mm_coef, rates = ferm_rates,
+     women_with_fermata = ferm_fem |> select(AriaId, Composer, City, Year))
+```
+
 ```{r, cs2-numbers}
 # Numbers of the new analyses of Case study 2, added to those of the paper in
 # the paper-numbers chunk. Slopes as percent changes in the odds of the male
@@ -1701,8 +1741,10 @@ ex_show <- paste0("PartSop_", c("IntervallicKurtosis", "Ambitus",
                                 "LargestSemitonesAsc", "LargestSemitonesDesc",
                                 "StepwiseMotionAll_Per", "LeapsAll_Per",
                                 "VoicePresence", "HighestNoteIndex",
-                                "LowestNoteIndex"))
-ex_digits <- c(2, 0, 0, 0, 2, 2, 2, 0, 0)
+                                "LowestNoteIndex", "TessituraQ75",
+                                "PhraseP90", "HeldNoteMax_EndA",
+                                "Fermatas_EndA"))
+ex_digits <- c(2, 0, 0, 0, 2, 2, 2, 0, 0, 0, 2, 1, 0)
 year_masc <- tapply(df_all$Year[rows$masculine],
                     groups$sex[rows$masculine], median, na.rm = TRUE)
 
@@ -1787,7 +1829,36 @@ numbers_cs2 <- bind_rows(
   })),
   # The slope of IntervallicKurtosis in the final ridge of Case study 1
   cs2_odds(ci_df_all |>
-             filter(term == "PartSop_IntervallicKurtosis"), "cs1_")
+             filter(term == "PartSop_IntervallicKurtosis"), "cs1_"),
+  # End-of-A fermatas in masculine roles (chunk cs2-fermatas): the arias of
+  # women with one, the share of arias with one by sex, the versions with
+  # both sexes, and the odds ratios and p-values of the two checks
+  num(name = c("cs2_ferm_n_fem", "cs2_ferm_n_fem_with",
+               "cs2_ferm_n_fem_composers", "cs2_ferm_n_fem_cities"),
+      value = c(sum(!ferm$male), nrow(ferm_fem),
+                n_distinct(ferm_fem$Composer), n_distinct(ferm_fem$City)),
+      digits = 0),
+  num(name = c("cs2_ferm_pct_fem", "cs2_ferm_pct_male"),
+      value = 100 * c(mean(ferm$fermata[!ferm$male]),
+                      mean(ferm$fermata[ferm$male])), digits = 1),
+  num(name = c("cs2_ferm_n_versions", "cs2_ferm_n_v_fem",
+               "cs2_ferm_n_v_fem_with", "cs2_ferm_n_v_male",
+               "cs2_ferm_n_v_male_with"),
+      value = c(n_distinct(ferm_v$version),
+                ferm_rates$n[!ferm_rates$male],
+                ferm_rates$with[!ferm_rates$male],
+                ferm_rates$n[ferm_rates$male],
+                ferm_rates$with[ferm_rates$male]), digits = 0),
+  num(name = c("cs2_ferm_pct_v_fem", "cs2_ferm_pct_v_male"),
+      value = 100 * c(ferm_rates$with[!ferm_rates$male] /
+                        ferm_rates$n[!ferm_rates$male],
+                      ferm_rates$with[ferm_rates$male] /
+                        ferm_rates$n[ferm_rates$male]), digits = 1),
+  num(name = c("cs2_ferm_or_version", "cs2_ferm_or_mixed"),
+      value = exp(c(ferm_cl_coef[["coef"]], ferm_mm_coef[["Estimate"]])),
+      digits = 1),
+  num_p(name = c("cs2_ferm_p_version", "cs2_ferm_p_mixed"),
+        value = c(ferm_cl_coef[["Pr(>|z|)"]], ferm_mm_coef[["Pr(>|z|)"]]))
 )
 numbers_cs2 |>
   kable()
@@ -1827,7 +1898,7 @@ odds <- slopes_df |>
          own = (exp(abs(estimate)) - 1) * 100,
          sig = sign(ci_low * ci_up) > 0)
 odds_rep <- odds |>
-  filter(sig | feature == "VoicePresence")
+  filter(sig | feature %in% c("VoicePresence", "IntervalsDiminishedDesc_Per"))
 masc <- odds$odds[odds$sig & odds$sgn > 0]
 fem <- odds |>
   filter(sig, sgn < 0) |>
@@ -1885,7 +1956,8 @@ numbers <- bind_rows(
          lo = mt$ci_diff_lo_RF[ind[1:2]], up = mt$ci_diff_up_RF[ind[1:2]]),
   num_p(name = paste0(cs, "p_rf_", c("rl", "ll")), value = p_rf),
   # Final ridge: penalty, and the slopes reported in the paper (the significant
-  # ones and VoicePresence) as percent changes in the odds, with their
+  # ones, VoicePresence, and IntervalsDiminishedDesc_Per) as percent changes in
+  # the odds, with their
   # Bonferroni intervals. glmnet penalizes the
   # mean negative log-likelihood with lambda / 2 times the squared norm, so
   # the penalty of the paper's elastic net is lambda / 2.
